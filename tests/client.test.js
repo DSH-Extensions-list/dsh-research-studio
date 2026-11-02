@@ -75,7 +75,7 @@ test("native factory renders project evidence and persistent chat without execut
                       {
                         id: "m",
                         role: "assistant",
-                        text: "Evidence [paper](research:sources/paper%20draft.txt#L2) [slow](research:sources/slow.txt) <img src=x onerror=alert(1)>",
+                        text: "Evidence [paper](research:sources/paper%20draft.txt#L2) [slow](research:sources/slow.txt) [figure](research:figures/curve.png) <img src=x onerror=alert(1)>",
                       },
                     ],
                     running: false,
@@ -84,10 +84,18 @@ test("native factory renders project evidence and persistent chat without execut
                 : body.operation === "artifact"
                   ? {
                       path: body.path,
-                      content: "Source text",
+                      content:
+                        body.path === "figures/curve.png"
+                          ? "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+                          : "Source text",
+                      encoding:
+                        body.path === "figures/curve.png" ? "base64" : "utf8",
                       hash: "historical-hash",
                       revision: 7,
-                      mime: "text/plain",
+                      mime:
+                        body.path === "figures/curve.png"
+                          ? "image/png"
+                          : "text/plain",
                     }
                   : {},
       }),
@@ -190,6 +198,21 @@ test("native factory renders project evidence and persistent chat without execut
   assert.equal(chat.artifactRevision, 7);
   assert.equal(chat.artifactLine, "L2");
   assert.ok(!requests.some((x) => x.operation === "command"));
+  const figureLink = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "figure",
+  );
+  await act(async () => {
+    figureLink.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const figure = document.querySelector(".rs-preview img");
+  assert.ok(figure);
+  assert.equal(figure.alt, "figures/curve.png");
+  assert.ok(figure.src.startsWith("blob:"));
+  assert.match(
+    document.querySelector('[aria-label="Research assistant"]').textContent,
+    /Evidence/,
+  );
   project.status = "execution_error";
   project.activeRunId = "r2";
   project.runs[1].pendingMatrix = {
