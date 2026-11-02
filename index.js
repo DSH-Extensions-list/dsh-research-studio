@@ -45,6 +45,7 @@ export async function apply(ctx, config = {}) {
   const service = await createResearchService({
     root,
     dispatch: (request) => adapter.dispatchStage(request),
+    onChange: (project) => adapter.syncProject(project),
   });
   ctx.provide("researchStudio", { version: 1, service, adapter, root });
   ctx.effect(() => async () => {

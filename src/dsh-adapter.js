@@ -135,6 +135,7 @@ function foldChunk(state, chunk) {
 /** Host-facing adapter; ctx is a genuine DSH Context in production. */
 export function createDshAdapter(ctx, options = {}) {
   const feeds = new Map();
+  const researchRuns = new Map();
   const lifetime = new AbortController();
   let disposed = false;
   function controller() {
@@ -300,6 +301,7 @@ export function createDshAdapter(ctx, options = {}) {
       request.phase === "critique"
         ? options.reviewerModel
         : options.workerModel;
+    if (request.runId) researchRuns.set(request.sessionId, request.runId);
     const response = await bridge.runStage({
       ...request,
       prompt: request.prompt + context,
@@ -311,7 +313,27 @@ export function createDshAdapter(ctx, options = {}) {
       ...response.packet,
       model: response.model,
       childId: response.childId,
+      usage: response.usage,
     };
+  }
+  function syncProject(project) {
+    if (!project.sessionId || !project.activeRunId) return;
+    const held =
+      project.pendingExperiment ||
+      [
+        "running",
+        "pausing",
+        "waiting_for_checkpoint",
+        "paused",
+        "cancelling",
+        "cleanup_unverified",
+      ].includes(project.status);
+    if (held) researchRuns.set(project.sessionId, project.activeRunId);
+    else {
+      const bridge = ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
+      bridge?.releaseRun?.(project.sessionId, project.activeRunId);
+      researchRuns.delete(project.sessionId);
+    }
   }
   async function dispose() {
     disposed = true;
@@ -319,6 +341,10 @@ export function createDshAdapter(ctx, options = {}) {
     for (const feed of feeds.values()) feed.abort.abort();
     await Promise.allSettled([...feeds.values()].map((feed) => feed.job));
     feeds.clear();
+    const bridge = ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
+    for (const [ownerId, runId] of researchRuns)
+      bridge?.releaseRun?.(ownerId, runId);
+    researchRuns.clear();
   }
   return {
     createSession,
@@ -327,6 +353,7 @@ export function createDshAdapter(ctx, options = {}) {
     messages,
     stop,
     dispatchStage,
+    syncProject,
     dispose,
   };
 }

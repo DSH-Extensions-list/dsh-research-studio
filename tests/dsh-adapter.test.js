@@ -209,3 +209,21 @@ test("starting a saved project resumes its native Research owner after host rest
   assert.equal(resumed, 1);
   await adapter.dispose();
 });
+
+test("terminal project state releases the captured Conductor run lease while pause preserves it", async () => {
+  const releases = [];
+  const bridge = {
+    version: 1,
+    releaseRun: (owner, run) => releases.push([owner, run]),
+  };
+  const adapter = createDshAdapter({ conductorResearch: bridge });
+  adapter.syncProject({ sessionId: "s", activeRunId: "r", status: "paused" });
+  assert.equal(releases.length, 0);
+  adapter.syncProject({
+    sessionId: "s",
+    activeRunId: "r",
+    status: "completed_unverified",
+  });
+  assert.deepEqual(releases, [["s", "r"]]);
+  await adapter.dispose();
+});
