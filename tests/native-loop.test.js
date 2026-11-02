@@ -294,3 +294,15 @@ test("cold cancelled owner composes native Research tools while public operation
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("every Research stage packet schema is accepted by the native DSH structured-output boundary", async () => {
+  const { assertObjectJsonSchema } = await import("@deepseek-ai/dsh-tools");
+  const { STAGE_SCHEMAS, stagePacketSchema } = await import(
+    "../src/controller.js"
+  );
+  for (const stage of Object.keys(STAGE_SCHEMAS))
+    assert.doesNotThrow(
+      () => assertObjectJsonSchema(stagePacketSchema(stage)),
+      stage,
+    );
+});

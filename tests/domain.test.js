@@ -1813,3 +1813,17 @@ test("invalid scientific packets retain the native child route and usage in fail
   assert.equal(attempt.status, "execution_error");
   assert.equal(p.experiments.length, 0);
 });
+
+test("native schema compatibility does not relax the host experiment matrix bound", async (t) => {
+  const f = await fixture(t, async () => ({
+    experiments: Array.from({ length: 1001 }, () => ({ argv: [], inputs: {} })),
+  }));
+  await f.command("start");
+  const p = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error",
+  );
+  assert.match(p.runs.at(-1).attempts.at(-1).error.message, /At most 1000/);
+  assert.equal(p.experiments.length, 0);
+});

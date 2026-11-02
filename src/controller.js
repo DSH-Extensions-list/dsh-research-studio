@@ -1236,7 +1236,7 @@ export function stagePacketSchema(stage) {
   };
   properties.experiments = {
     type: "array",
-    maxItems: MAX_MATRIX_EXPERIMENTS,
+    description: `At most ${MAX_MATRIX_EXPERIMENTS} cells; the host enforces this bound before execution.`,
     items: {
       type: "object",
       required: ["argv", "inputs"],
@@ -1244,7 +1244,12 @@ export function stagePacketSchema(stage) {
         argv: { type: "array", items: { type: "string" } },
         inputs: { type: "object", additionalProperties: true },
         seed: { type: "number" },
-        env: { type: "object", additionalProperties: { type: "string" } },
+        env: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "Environment variable names mapped to string values; the process runner rejects all non-string values.",
+        },
         timeoutMs: { type: "integer" },
       },
       additionalProperties: true,

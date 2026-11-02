@@ -265,3 +265,21 @@ test("restart retains unresolved ownership when leader exited but inherited-stdi
     if (reopened) await reopened.dispose();
   }
 });
+
+test("native open-map schema never admits non-string experiment environment values", async (t) => {
+  const f = await setup(t);
+  await assert.rejects(
+    runExperiment({
+      ...f,
+      argv: [process.execPath, "eval.js"],
+      env: { INVALID: 7 },
+      inputs: { code: ["eval.js"], evaluator: ["eval.js"], data: ["eval.js"] },
+      metrics: [{ name: "accuracy", direction: "maximize" }],
+      protocolHash: "fixture",
+      stage: "baseline",
+      timeoutMs: 1000,
+      maxOutputBytes: 1024,
+    }),
+    /Environment values must be strings/,
+  );
+});
