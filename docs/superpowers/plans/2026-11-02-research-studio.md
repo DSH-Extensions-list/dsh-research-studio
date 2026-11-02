@@ -36,10 +36,10 @@
 
 **Interfaces:** Export `createResearchService({root, dispatch?, onChange?})`, returning async `list()`, `create({title,question,cwd,sessionId?,policy?})`, `load(projectId)`, `command(projectId,{action,expectedRevision,idempotencyKey,...data})`, `readArtifact(projectId,path)`, `dispose()`. `dispatch({projectId,runId,stage,prompt,signal,sessionId})` returns a structured stage packet. Project snapshot has `id,title,question,cwd,sessionId,revision,status,stage,stages,ideas,experiments,reviews,audits,events,policy,runs,activeRunId,files`. `command` covers bind, start, pause, resume, cancel, record, experiment, audit, export, source import; reject unknown actions. Use explicit structured packet validators and documented terminal transitions.
 
-- [ ] Write tests for revisions/idempotency, ownership, path/symlink escapes, all bounded transitions, Good/Bad/Engineer, exhausted/no-good behavior, invalidation, restart, process cancellation and receipt hashes.
-- [ ] Run `node --test tests/domain.test.js tests/experiments.test.js` and observe initial failure.
-- [ ] Implement the store, controller and owned process runner; ensure supervised/unconfined receipts cannot count as a full integrity pass.
-- [ ] Run tests, inspect actual toy experiment artifacts, self-review and commit only Task 1 files.
+- [x] Write tests for revisions/idempotency, ownership, path/symlink escapes, all bounded transitions, Good/Bad/Engineer, exhausted/no-good behavior, invalidation, restart, process cancellation and receipt hashes.
+- [x] Run `node --test tests/domain.test.js tests/experiments.test.js` and observe initial failure.
+- [x] Implement the store, controller and owned process runner; ensure supervised/unconfined receipts cannot count as a full integrity pass.
+- [x] Run tests, inspect actual toy experiment artifacts, self-review and commit only Task 1 files.
 
 ### Task 2: Workbench with persistent chat dock
 
@@ -47,9 +47,9 @@
 
 **Interfaces:** React client uses `/research-studio/api` JSON `{operation:'list'|'create'|'load'|'command'|'artifact'|'chat'|'messages'|'stop',projectId?,...}`; responses `{ok:true,value}` or `{ok:false,error:{code,message}}`. `chat` submits real text to the project native session; `messages` returns native projected messages, live activity and stream text. Server adapter is Task 3. Client registers `sidebar.panellist` and `main` with id `research-studio`. Follow Deckforge module-loader registration.
 
-- [ ] Write state-level tests for project selection, run context, source preview and transcript persistence; run them red.
-- [ ] Build the workbench from Terra's exploratory reference in `/mnt/kingston/Improving Deepseek/outputs/research-studio-mock/`, prioritizing a genuine multiline chat composer, stop, native streaming state, evidence citations, stage/file tree, trajectory, ideas, experiment tables, audit reports and versioned export. Empty/error/loading states must function; production contains no canned data.
-- [ ] Run Node checks and client tests; inspect source for escaped untrusted content and no accidental real execution on navigation. Commit Task 2 files.
+- [x] Write state-level tests for project selection, run context, source preview and transcript persistence; run them red.
+- [x] Build the workbench from Terra's exploratory reference in `/mnt/kingston/Improving Deepseek/outputs/research-studio-mock/`, prioritizing a genuine multiline chat composer, stop, native streaming state, evidence citations, stage/file tree, trajectory, ideas, experiment tables, audit reports and versioned export. Empty/error/loading states must function; production contains no canned data.
+- [x] Run Node checks and client tests; inspect source for escaped untrusted content and no accidental real execution on navigation. Commit Task 2 files.
 
 ### Task 3: Host tools, native mode and Conductor bridge
 
@@ -57,16 +57,16 @@
 
 **Interfaces:** Mount one research service. Host JSON route supplies Task 2 contract, requires host session authorization and validated project ownership. Tools use the same command handler. Research preset includes existing ordinary DSH tools and scoped research guidance. Conductor adapter uses its existing scheduler through a versioned bridge; it must support Research stage jobs without generic Conductor planning guard conflicts. Native session API supplies create, history, submit, interrupt and streaming observation.
 
-- [ ] Write failing registration/route/session-binding/bridge tests using real DSH testkit where practical.
-- [ ] Implement host and native mode; integrate current Conductor 0.4 source in an isolated copy, preserving its tests and package compatibility.
-- [ ] Run focused real-loop tests, packaging checks and an isolated DSH profile smoke. Verify mode/catalog/plugin registrations and real native transcript roundtrip; test read-only behavior in other modes.
-- [ ] Commit Task 3 files and record exact host qualification.
+- [x] Write failing registration/route/session-binding/bridge tests using real DSH testkit where practical.
+- [x] Implement host and native mode; integrate current Conductor 0.4 source in an isolated copy, preserving its tests and package compatibility.
+- [x] Run focused real-loop tests, packaging checks and an isolated DSH profile smoke. Verify mode/catalog/plugin registrations and real native transcript roundtrip; test read-only behavior in other modes.
+- [x] Commit Task 3 files and record exact host qualification.
 
 ### Task 4: Review, installed acceptance and delivery
 
 **Files:** `VERIFICATION.md`, `CHANGELOG.md`, `docs/acceptance.md`, package artifacts and deployment records outside source.
 
-- [ ] Fresh reviewer checks the whole immutable diff for spec and correctness. Fix important findings with reproductions.
+- [x] Fresh reviewer checks the whole immutable diff for spec and correctness. Fix important findings with reproductions.
 - [ ] Run full extension tests and relevant Conductor checks. Run real local toy subset/full/ablation/reproduction exercises and a bounded live route acceptance if available.
 - [ ] Check affected live sessions/workers are idle; install via desktop plugin manager, preserving settings and rollback. If active work persists, finish isolated qualification and report deployment pending honestly.
 - [ ] Verify actual installed Research preset/workbench and chat source binding. Preserve browser-policy restrictions: the mock's file URL denial must not be bypassed with alternate browser access. Use authorized supported host tests and only browser actions permitted by the environment.
