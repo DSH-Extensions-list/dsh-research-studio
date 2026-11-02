@@ -41,3 +41,10 @@ test('stage dispatch preserves model provenance returned by shared bridge',async
  assert.equal(calls[0].agent,parent);assert.equal(result.model.observed.reasoningEffort,'max');
  await adapter.dispose();
 });
+
+test('native stream revision resets when an agent generation restarts',()=>{
+ const s={messages:[],blocks:{},running:false,tools:[],streamingText:'',streamRevision:20};
+ foldSessionEvent(s,{type:'assistant-stream',frame:{type:'start',attemptId:'new-agent',revision:1}});
+ foldSessionEvent(s,{type:'assistant-stream',frame:{type:'chunk',attemptId:'new-agent',revision:2,index:0,chunk:{type:'text-delta',index:0,text:'new answer'}}});
+ assert.equal(s.streamingText,'new answer');assert.equal(s.streamRevision,2);
+});
