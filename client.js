@@ -152,7 +152,7 @@ window.__ModuleLoader__.load({
         );
         if (!selection.current && matched) choose(matched.id, false);
         else if (!selection.current && !session.current && v.projects?.length)
-          choose(v.projects[0].id, false);
+          choose(v.projects[0].id, true);
         else if (!selection.current) setNewForm(true);
       }
       function choose(projectId, switchSession = true) {
@@ -1363,6 +1363,12 @@ window.__ModuleLoader__.load({
                   project
                     ? "Ask about this project. The assistant can inspect saved evidence."
                     : "Your project conversation will appear here.",
+                ),
+              messages.hasMore &&
+                h(
+                  "p",
+                  { className: "rs-small" },
+                  "Showing the latest conversation window. Earlier messages remain saved in the native chat.",
                 ),
               ...asArray(messages.messages).map((m, i) =>
                 h(
