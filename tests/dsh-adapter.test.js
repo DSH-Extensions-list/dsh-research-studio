@@ -33,6 +33,10 @@ test("native session creation and prompt admission retain project/run binding an
   };
   await adapter.chat(project, {
     text: "Why rejected?",
+    artifact: "notes/historical.md",
+    artifactHash: "oldhash",
+    artifactRevision: 2,
+    artifactLine: "L9",
     requestId: "req-1",
     stage: "subset",
   });
@@ -41,6 +45,9 @@ test("native session creation and prompt admission retain project/run binding an
   assert.equal(calls[1].requestId, "req-1");
   assert.match(calls[1].content[0].text, /p1/);
   assert.match(calls[1].content[0].text, /run1/);
+  assert.match(calls[1].content[0].text, /"artifactHash":"oldhash"/);
+  assert.match(calls[1].content[0].text, /"artifactRevision":2/);
+  assert.match(calls[1].content[0].text, /"artifactLine":"L9"/);
   await adapter.stop(project);
   assert.equal(calls[2].sessionId, "native-1");
   await adapter.dispose();

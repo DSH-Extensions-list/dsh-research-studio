@@ -204,6 +204,9 @@ export function createDshAdapter(ctx, options = {}) {
       revision: project.revision,
       stage: request.stage ?? project.stage,
       artifact: request.artifact ?? null,
+      artifactHash: request.artifactHash ?? null,
+      artifactRevision: request.artifactRevision ?? null,
+      artifactLine: request.artifactLine ?? null,
     });
     return controller().prompt(
       {
