@@ -85,6 +85,20 @@ function publicError(e) {
     message: String(e.message ?? e).slice(0, 10000),
   };
 }
+function successfulCell(receipt) {
+  return (
+    receipt.status === "completed" &&
+    receipt.exitCode === 0 &&
+    receipt.cleanupVerified &&
+    receipt.inputsUnchanged
+  );
+}
+function correctionRequired(message) {
+  return Object.assign(new Error(message), {
+    code: "RETRY_FAILED_REQUIRED",
+    requiresCorrection: true,
+  });
+}
 export async function createResearchService({ root, dispatch, onChange } = {}) {
   text(root, "root");
   const store = await createStore(root);
@@ -319,8 +333,28 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               "INVALID_STATE",
               "Matrix receipt does not match its durable cell",
             );
-          pending.receiptIds.push(receipt.id);
-          pending.nextIndex = matrix.index + 1;
+          if (successfulCell(receipt)) {
+            pending.successfulCells ??= {};
+            pending.successfulCells[matrix.index] = receipt.id;
+            pending.receiptIds = Object.entries(pending.successfulCells)
+              .sort(([a], [b]) => Number(a) - Number(b))
+              .map(([, id]) => id);
+            pending.nextIndex = matrix.index + 1;
+          } else {
+            const failure = {
+              index: matrix.index,
+              status: receipt.status,
+              receiptId: receipt.id,
+              at: stamp(),
+              error: {
+                code: "EXPERIMENT_EXECUTION_ERROR",
+                message: `Cell ${matrix.index} produced ${receipt.status}; explicit retryFailed correction is required`,
+              },
+            };
+            pending.failedCell = failure;
+            pending.failureHistory ??= [];
+            pending.failureHistory.push(failure);
+          }
         }
 
         for (const file of [
@@ -398,6 +432,144 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
     });
     return result;
   }
+  async function failMatrixCell(id, matrix, error) {
+    await mutate(
+      id,
+      (current) => {
+        const pending = activeRun(current).pendingMatrix;
+        if (pending?.id !== matrix.id)
+          fail("INVALID_STATE", "Failed cell does not match durable matrix");
+        if (pending.failedCell?.index === matrix.nextIndex) return;
+        const failure = {
+          index: matrix.nextIndex,
+          status: "invalid_spec",
+          receiptId: null,
+          at: stamp(),
+          error: publicError(error),
+        };
+        pending.failedCell = failure;
+        pending.failureHistory ??= [];
+        pending.failureHistory.push(failure);
+      },
+      "matrix_cell_failed",
+      {
+        matrixId: matrix.id,
+        index: matrix.nextIndex,
+        error: publicError(error),
+      },
+    );
+  }
+  async function correctMatrix(p, matrix, signal) {
+    const failure = matrix.failedCell;
+    if (!failure) fail("INVALID_STATE", "Correction has no failed matrix cell");
+    const context = {
+      matrixId: matrix.id,
+      failedCells: [
+        { ...failure, experiment: clone(matrix.experiments[failure.index]) },
+      ],
+      successfulCells: Object.entries(matrix.successfulCells ?? {}).map(
+        ([index, receiptId]) => ({ index: Number(index), receiptId }),
+      ),
+      feedback: matrix.retryAuthorization?.feedback ?? null,
+      resumeContext: matrix.retryAuthorization?.resumeContext ?? null,
+    };
+    const packet = await dispatchStage({
+      projectId: p.id,
+      runId: p.activeRunId,
+      stage: p.stage,
+      phase: "correct",
+      role: "implementer",
+      signal,
+      sessionId: p.sessionId,
+      snapshot: clone(p),
+      projectRoot: await store.projectRoot(p.id),
+      correctionContext: context,
+      prompt:
+        promptFor(p) +
+        "\nExplicit retryFailed authorization permits correction of failed cells only. Return experiments in exactly the same order as correctionContext.failedCells, one replacement for each failed cell. Do not reschedule successful cells. Successful receipts remain frozen. Correct execution argv/code with worker tools as needed. Correction context: " +
+        JSON.stringify(context),
+      requirements:
+        "{experiments:[one replacement spec per correctionContext.failedCells entry],artifacts?:[{path,content,kind?,encoding?}]}",
+      packetSchema: {
+        type: "object",
+        required: ["experiments"],
+        properties: {
+          experiments: {
+            ...stagePacketSchema(p.stage).properties.experiments,
+            minItems: 1,
+            maxItems: 1,
+          },
+          artifacts: stagePacketSchema(p.stage).properties.artifacts,
+        },
+        additionalProperties: true,
+      },
+    });
+    if (signal.aborted || disposed) fail("CANCELLED", "Correction cancelled");
+    if (
+      !packet ||
+      !Array.isArray(packet.experiments) ||
+      packet.experiments.length !== 1 ||
+      !packet.experiments[0] ||
+      typeof packet.experiments[0] !== "object" ||
+      Array.isArray(packet.experiments[0])
+    )
+      fail(
+        "INVALID_CORRECTION",
+        "Return exactly one replacement experiment for the failed cell",
+      );
+    if (
+      packet.artifacts &&
+      (!Array.isArray(packet.artifacts) || packet.artifacts.length > 1000)
+    )
+      fail("INVALID_CORRECTION", "Invalid correction artifacts");
+    await mutate(
+      p.id,
+      async (current) => {
+        const pending = activeRun(current).pendingMatrix;
+        if (
+          pending?.id !== matrix.id ||
+          !pending.correctionPending ||
+          pending.failedCell?.index !== failure.index
+        )
+          fail(
+            "INVALID_STATE",
+            "Correction authorization no longer matches failed cell",
+          );
+        for (const artifactSpec of packet.artifacts ?? [])
+          await artifact(
+            current,
+            artifactSpec.path,
+            artifactSpec.encoding === "base64"
+              ? Buffer.from(artifactSpec.content, "base64")
+              : artifactSpec.content,
+            artifactSpec.kind,
+          );
+        const correction = {
+          index: failure.index,
+          failedReceiptId: failure.receiptId,
+          previousSpec: clone(pending.experiments[failure.index]),
+          replacementSpec: clone(packet.experiments[0]),
+          at: stamp(),
+          model: packet.model ?? null,
+          childId: packet.childId ?? null,
+          usage: packet.usage ?? null,
+        };
+        pending.experiments[failure.index] = packet.experiments[0];
+        pending.corrections ??= [];
+        pending.corrections.push(correction);
+        pending.proposal = {
+          ...pending.proposal,
+          ...packet,
+          experiments: pending.experiments,
+        };
+        delete pending.failedCell;
+        delete pending.correctionPending;
+      },
+      "matrix_corrected",
+      { matrixId: matrix.id, index: failure.index },
+    );
+    return activeRun(await store.load(p.id)).pendingMatrix;
+  }
   async function drive(id, signal) {
     while (!signal.aborted && !disposed) {
       let p = await store.load(id);
@@ -424,6 +596,14 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       try {
         const pending = activeRun(p).pendingCritique;
         let matrix = activeRun(p).pendingMatrix;
+        if (matrix?.correctionPending) {
+          matrix = await correctMatrix(p, matrix, signal);
+          p = await store.load(id);
+        }
+        if (matrix?.failedCell)
+          throw correctionRequired(
+            "A failed matrix cell requires resume {retryFailed:true} before correction",
+          );
         result =
           pending?.stage === stage
             ? pending.proposal
@@ -501,6 +681,9 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                   experiments: result.experiments,
                   nextIndex: 0,
                   receiptIds: [],
+                  successfulCells: {},
+                  failureHistory: [],
+                  corrections: [],
                   at: stamp(),
                 };
               },
@@ -520,46 +703,56 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               return;
             }
             if (matrix.nextIndex >= matrix.experiments.length) break;
-            const spec = matrix.experiments[matrix.nextIndex];
-            const executionStage =
-              stage === "audit" ? (spec.stage ?? spec.kind) : stage;
-            if (
-              stage === "audit" &&
-              !["reproduction", "specification"].includes(executionStage)
-            )
-              fail(
-                "INVALID_PACKET",
-                "Audit experiments require reproduction/specification stage",
+            try {
+              const spec = matrix.experiments[matrix.nextIndex];
+              const executionStage =
+                stage === "audit" ? (spec.stage ?? spec.kind) : stage;
+              if (
+                stage === "audit" &&
+                !["reproduction", "specification"].includes(executionStage)
+              )
+                fail(
+                  "INVALID_PACKET",
+                  "Audit experiments require reproduction/specification stage",
+                );
+              if (
+                stage !== "audit" &&
+                ((spec.stage && spec.stage !== stage) ||
+                  (spec.kind && spec.kind !== stage))
+              )
+                fail(
+                  "INVALID_PACKET",
+                  "Experiment stage cannot override its owning research stage",
+                );
+              if (
+                stage === "audit" &&
+                spec.stage &&
+                spec.kind &&
+                spec.stage !== spec.kind
+              )
+                fail("INVALID_PACKET", "Conflicting audit experiment roles");
+              const receipt = await execute(
+                current,
+                spec,
+                signal,
+                executionStage,
+                { id: matrix.id, index: matrix.nextIndex },
               );
-            if (
-              stage !== "audit" &&
-              ((spec.stage && spec.stage !== stage) ||
-                (spec.kind && spec.kind !== stage))
-            )
-              fail(
-                "INVALID_PACKET",
-                "Experiment stage cannot override its owning research stage",
-              );
-            if (
-              stage === "audit" &&
-              spec.stage &&
-              spec.kind &&
-              spec.stage !== spec.kind
-            )
-              fail("INVALID_PACKET", "Conflicting audit experiment roles");
-            const receipt = await execute(
-              current,
-              spec,
-              signal,
-              executionStage,
-              { id: matrix.id, index: matrix.nextIndex },
-            );
-            newIds.push(receipt.id);
-            if (receipt.status !== "completed")
-              fail(
-                "EXPERIMENT_EXECUTION_ERROR",
-                `Experiment ${receipt.id}: ${receipt.status}`,
-              );
+              if (!successfulCell(receipt))
+                throw correctionRequired(
+                  `Cell ${matrix.nextIndex} failed (${receipt.status}); resume with retryFailed:true to correct it`,
+                );
+              newIds.push(receipt.id);
+            } catch (error) {
+              if (
+                error.code === "PAUSE_CHECKPOINT" ||
+                signal.aborted ||
+                error.code === "CANCELLED"
+              )
+                throw error;
+              await failMatrixCell(id, matrix, error);
+              throw Object.assign(error, { requiresCorrection: true });
+            }
           }
         }
         if (signal.aborted) break;
@@ -611,6 +804,18 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                   receiptIds: newIds,
                   at: stamp(),
                 };
+                const matrix = activeRun(current).pendingMatrix;
+                if (matrix) {
+                  activeRun(current).matrixHistory ??= [];
+                  activeRun(current).matrixHistory.push({
+                    id: matrix.id,
+                    stage: matrix.stage,
+                    receiptIds: [...matrix.receiptIds],
+                    failureHistory: clone(matrix.failureHistory ?? []),
+                    corrections: clone(matrix.corrections ?? []),
+                    completedAt: stamp(),
+                  });
+                }
                 delete activeRun(current).pendingMatrix;
               },
               "critique_pending",
@@ -730,6 +935,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               current.status = "paused";
               r.status = "paused";
             } else if (
+              error.requiresCorrection ||
               r.executionRetries > current.policy.maxExecutionRetries
             ) {
               current.status = "execution_error";
@@ -977,6 +1183,22 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               );
             if (drivers.has(id) || jobs.has(id))
               fail("BUSY", "Previous work has not released ownership");
+            const matrix = activeRun(p).pendingMatrix;
+            if (matrix?.failedCell) {
+              if (c.retryFailed !== true)
+                throw correctionRequired(
+                  `Matrix cell ${matrix.failedCell.index} failed; resume with retryFailed:true and correction feedback to replace only this cell`,
+                );
+              matrix.correctionPending = true;
+              matrix.retryAuthorization = {
+                at: stamp(),
+                feedback: c.feedback ?? null,
+                resumeContext: c.resumeContext ?? null,
+              };
+              const critique = activeRun(p).pendingCritique;
+              if (critique?.receiptIds?.includes(matrix.failedCell.receiptId))
+                delete activeRun(p).pendingCritique;
+            }
             if (activeRun(p).pendingMatrix?.interruptedCell) {
               if (c.retryInterrupted !== true)
                 fail(
@@ -992,6 +1214,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             activeRun(p).resumeRequests.push({
               at: stamp(),
               feedback: c.feedback ?? null,
+              retryFailed: c.retryFailed === true,
               context: c.resumeContext ?? null,
             });
             launchAfter = true;

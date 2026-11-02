@@ -1628,3 +1628,140 @@ test("successful meta refinement starts a fresh bounded peer-review cycle for th
   assert.equal(p.runs[0].counters.reviewRounds, 4);
   assert.equal(p.runs[0].methodReviewRounds, 2);
 });
+
+test("authorized failed-cell correction preserves successful matrix work and replaces failed evidence only", async (t) => {
+  for (const kind of ["failed", "timeout", "output-limit", "invalid-spec"]) {
+    let implementations = 0,
+      corrections = 0,
+      baselineCritiques = 0,
+      criticIds = [];
+    const f = await scientificFixture(
+      t,
+      async (ctx) => {
+        if (ctx.stage === "baseline") {
+          if (ctx.phase === "correct") {
+            corrections++;
+            assert.deepEqual(
+              ctx.correctionContext.failedCells.map((c) => c.index),
+              [1],
+            );
+            assert.equal(ctx.correctionContext.successfulCells.length, 1);
+            assert.equal(
+              ctx.correctionContext.feedback,
+              "Correct the failed second cell",
+            );
+            return {
+              experiments: [toyExperiment(0.5)],
+              evidence: ["sources/paper.txt"],
+            };
+          }
+          if (ctx.phase === "implement") {
+            implementations++;
+            const second =
+              kind === "invalid-spec"
+                ? { ...toyExperiment(0.5), argv: "invalid argv" }
+                : kind === "timeout"
+                  ? {
+                      ...toyExperiment(0.5),
+                      argv: [
+                        process.execPath,
+                        "-e",
+                        "setInterval(()=>{},1000)",
+                      ],
+                      timeoutMs: 30,
+                    }
+                  : kind === "output-limit"
+                    ? {
+                        ...toyExperiment(0.5),
+                        argv: [
+                          process.execPath,
+                          "-e",
+                          "process.stdout.write('x'.repeat(1024));setInterval(()=>{},1000)",
+                        ],
+                      }
+                    : {
+                        ...toyExperiment(0.5),
+                        argv: [process.execPath, "-e", "process.exit(1)"],
+                      };
+            return {
+              experiments: [toyExperiment(0.5), second],
+              evidence: ["sources/paper.txt"],
+            };
+          }
+          baselineCritiques++;
+          criticIds = ctx.executionReceipts.map((e) => e.id);
+          assert.ok(
+            ctx.executionReceipts.every((e) => e.status === "completed"),
+          );
+          return trial(ctx, "Good", 0.5);
+        }
+        return trial(ctx, "Bad", 0.4);
+      },
+      {
+        maxLimitationRounds: 1,
+        maxExperimentRounds: 1,
+        maxExecutionRetries: 1,
+        maxOutputBytes: 256,
+      },
+    );
+    await f.command("start");
+    const failed = await waitFor(
+      f.service,
+      f.project.id,
+      (p) => p.status === "execution_error",
+    );
+    const runId = failed.activeRunId;
+    const first = failed.experiments.find(
+      (e) => e.stage === "baseline" && e.status === "completed",
+    );
+    assert.ok(first, kind);
+    const priorRevision = failed.revision;
+    await assert.rejects(f.command("resume"), {
+      code: "RETRY_FAILED_REQUIRED",
+    });
+    const withheld = await f.service.load(f.project.id);
+    assert.equal(withheld.revision, priorRevision);
+    assert.equal(withheld.runs[0].pendingMatrix.failedCell.index, 1);
+    assert.equal(withheld.runs[0].pendingMatrix.nextIndex, 1);
+    assert.equal(baselineCritiques, 0);
+    assert.equal(failed.runs[0].counters.experimentRounds, 0);
+    await f.command("resume", {
+      retryFailed: true,
+      feedback: "Correct the failed second cell",
+      resumeContext: { reason: kind },
+    });
+    const done = await waitFor(f.service, f.project.id, (p) =>
+      ["exhausted", "execution_error"].includes(p.status),
+    );
+    assert.equal(done.status, "exhausted", JSON.stringify(done.runs[0].error));
+    assert.equal(done.activeRunId, runId);
+    assert.equal(implementations, 1);
+    assert.equal(corrections, 1);
+    assert.equal(baselineCritiques, 1);
+    assert.equal(done.experiments.filter((e) => e.id === first.id).length, 1);
+    assert.equal(
+      done.experiments.find((e) => e.id === first.id).receiptHash,
+      first.receiptHash,
+    );
+    assert.equal(
+      done.experiments.filter(
+        (e) => e.stage === "baseline" && e.status === "completed",
+      ).length,
+      2,
+    );
+    assert.equal(criticIds.length, 2);
+    assert.ok(criticIds.includes(first.id));
+    const bad = done.experiments.filter(
+      (e) => e.stage === "baseline" && e.status !== "completed",
+    );
+    assert.equal(bad.length, kind === "invalid-spec" ? 0 : 1);
+    assert.ok(bad.every((e) => !criticIds.includes(e.id)));
+    assert.equal(done.runs[0].counters.experimentRounds, 1);
+    assert.equal(
+      done.runs[0].matrixHistory.find((m) => m.stage === "baseline")
+        .failureHistory.length,
+      1,
+    );
+    assert.equal(done.runs[0].resumeRequests.at(-1).retryFailed, true);
+  }
+});
