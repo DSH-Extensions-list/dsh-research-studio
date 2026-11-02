@@ -5,7 +5,7 @@ import { createResearchService } from "./src/service.js";
 import { createDshAdapter } from "./src/dsh-adapter.js";
 import { registerRoutes } from "./src/routes.js";
 export const name = "research-studio";
-export const inject = ["tools"];
+export const inject = ["tools", "agents"];
 export const Config = z.object({
   projectsDir: z.string().default("research/"),
   workerProvider: z.string().default(""),

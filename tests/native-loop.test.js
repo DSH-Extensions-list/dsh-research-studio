@@ -141,3 +141,48 @@ test("real native DSH agent loop answers from the bound project source and retai
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("mounted Research host declares native agent access for stage dispatch", async () => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "research-dispatch-scope-"),
+  );
+  const ctx = new Context();
+  try {
+    await mountAgentLoopTestDependencies(ctx, {
+      tools: { mode: "native" },
+      workingDirectory: true,
+    });
+    const harness = await mountAgentLoopTestHarness(ctx);
+    const owner = await harness.create(SessionId("research-dispatch-owner"), {
+      provider: "fixture",
+      model: "fixture",
+    });
+    let received;
+    ctx.provide("conductorResearch", {
+      version: 1,
+      reserveRun: async () => {},
+      releaseRun: async () => {},
+      runStage: async (request) => {
+        received = request.agent;
+        return {
+          packet: { transport: "fixture" },
+          model: { assigned: { provider: "fixture", model: "fixture" } },
+        };
+      },
+    });
+    await ctx.plugin(Research, { projectsDir: path.join(dir, "research") });
+    const studio = ctx.get("researchStudio");
+    const result = await studio.adapter.dispatchStage({
+      sessionId: owner.id,
+      stage: "protocol",
+      prompt: "Scope qualification only",
+      snapshot: { cwd: dir },
+      signal: new AbortController().signal,
+    });
+    assert.equal(received, owner);
+    assert.equal(result.transport, "fixture");
+  } finally {
+    await ctx.fiber.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
