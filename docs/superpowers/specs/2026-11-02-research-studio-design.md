@@ -1,6 +1,6 @@
 # Integrated Research mode for DeepSeek Harness
 
-Status: proposed design for review; UI prototype is exploratory. Requested by the user on 2026-11-02. Production implementation and qualification remain outstanding.
+Status: approved by the user on 2026-11-03 for integrated implementation. UI prototype remains exploratory; production implementation and final qualification are tracked in VERIFICATION.md.
 
 ## Intent and decisions
 
