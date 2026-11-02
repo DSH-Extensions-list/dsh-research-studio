@@ -177,7 +177,11 @@ test("pause stops admitting stages, resume continues and cancel ignores late mod
     });
   });
   await command("start");
-  await waitFor(service, project.id, (p) => p.runs[0]?.attempts.length === 1);
+  await waitFor(
+    service,
+    project.id,
+    (p) => p.runs[0]?.attempts.length === 1 && calls === 1,
+  );
   await command("pause");
   release({
     protocol: {
@@ -190,7 +194,11 @@ test("pause stops admitting stages, resume continues and cancel ignores late mod
   await waitFor(service, project.id, (p) => p.status === "paused");
   assert.equal(calls, 1);
   await command("resume");
-  await waitFor(service, project.id, (p) => p.runs[0]?.attempts.length === 2);
+  await waitFor(
+    service,
+    project.id,
+    (p) => p.runs[0]?.attempts.length === 2 && calls === 2,
+  );
   let cancelSettled = false;
   const cancellation = command("cancel").then((value) => {
     cancelSettled = true;
@@ -597,10 +605,38 @@ test("full lifecycle preserves best after failed refinement, bounds review, expo
   assert.equal(r.counters.reviewRounds, 2);
   assert.equal(r.counters.metaRefinements, 1);
   assert.equal(r.refinementFailures.length, 1);
+  assert.notEqual(r.bestIdeaId, r.currentIdeaId);
+  for (const e of p.experiments.filter((e) =>
+    ["ablation", "rebuttal", "meta_refinement"].includes(e.stage),
+  )) {
+    assert.equal(e.ideaId, r.bestIdeaId);
+    assert.equal(e.methodRevision, e.stage === "meta_refinement" ? 1 : 0);
+    assert.deepEqual(e.parentExperimentIds, r.bestExperimentIds);
+  }
+
   assert.equal(r.bestExperimentIds.length, 1);
   assert.equal(r.metaDecision, "exhausted_previous_best_preserved");
   assert.equal(p.audits.length, 4);
   assert.equal(p.integrity, "unverified");
+  const receipt = p.experiments.find((e) => e.stage === "full");
+  await assert.rejects(
+    f.command("record", {
+      path: `./experiments//${receipt.id}/receipt.json`,
+      content: "overwrite",
+    }),
+    { code: "INVALID_INPUT" },
+  );
+  assert.equal(
+    JSON.parse(
+      (
+        await f.service.readArtifact(
+          p.id,
+          `experiments/${receipt.id}/receipt.json`,
+        )
+      ).content,
+    ).receiptHash,
+    receipt.receiptHash,
+  );
   const exported = await f.command("export");
   assert.equal(exported.integrity, "unverified");
 });
@@ -1016,4 +1052,579 @@ test("explicit error recovery resumes saved critic and retains reproduced baseli
   assert.ok(resumed.experiments.some((e) => e.id === baseline));
   assert.equal(resumed.runs[0].counters.experimentRounds, 1);
   assert.equal(resumed.runs[0].resumeRequests.length, 1);
+});
+
+// Round 1 review regressions: public domain boundaries, not caller/UI guards.
+test("reserved artifact aliases cannot damage journals and registered citations use canonical paths", async (t) => {
+  const f = await fixture(t);
+  for (const alias of [
+    "./events.jsonl",
+    ".//research.json",
+    "./experiments//fake/receipt.json",
+    "./exports//fake/manifest.json",
+    ".//.artifacts/fake",
+  ]) {
+    await assert.rejects(
+      f.command("record", { path: alias, content: "must not write" }),
+      { code: "INVALID_INPUT" },
+    );
+    assert.equal((await f.service.load(f.project.id)).revision, 0);
+  }
+  await f.command("record", {
+    path: "./notes//canonical.md",
+    content: "canonical evidence",
+  });
+  const p = await f.service.load(f.project.id);
+  assert.equal(p.files[0].path, "notes/canonical.md");
+  assert.equal(
+    (await f.service.readArtifact(p.id, ".//notes/canonical.md")).content,
+    "canonical evidence",
+  );
+  await f.command("export");
+});
+
+test("cross-project bind and create share one session-ownership transaction", async (t) => {
+  const f = await fixture(t);
+  const a = await f.service.create({ title: "A", question: "a", cwd: f.cwd });
+  const b = await f.service.create({ title: "B", question: "b", cwd: f.cwd });
+  const results = await Promise.allSettled(
+    [a, b].map((p) =>
+      f.service.command(p.id, {
+        action: "bind",
+        sessionId: "racing-session",
+        expectedRevision: p.revision,
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.code,
+    "OWNERSHIP",
+  );
+  const c = await f.service.create({ title: "C", question: "c", cwd: f.cwd });
+  const mixed = await Promise.allSettled([
+    f.service.create({
+      title: "new-owner",
+      question: "new",
+      cwd: f.cwd,
+      sessionId: "create-bind-session",
+    }),
+    f.service.command(c.id, {
+      action: "bind",
+      sessionId: "create-bind-session",
+      expectedRevision: c.revision,
+      idempotencyKey: "create-bind",
+    }),
+  ]);
+  assert.equal(mixed.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    mixed.find((r) => r.status === "rejected").reason.code,
+    "OWNERSHIP",
+  );
+  assert.equal(
+    (await f.service.list()).filter(
+      (p) => p.sessionId === "create-bind-session",
+    ).length,
+    1,
+  );
+});
+
+test("pause checkpoints a matrix before admitting its next cell and resume retains completed receipts", async (t) => {
+  let implementations = 0;
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      if (ctx.stage === "baseline") {
+        if (ctx.phase === "implement") {
+          implementations++;
+          return {
+            experiments: [
+              {
+                ...toyExperiment(0.5),
+                argv: [
+                  process.execPath,
+                  "-e",
+                  `setTimeout(()=>console.log('{"accuracy":0.5}'),300)`,
+                ],
+              },
+              toyExperiment(0.5),
+            ],
+            evidence: ["sources/paper.txt"],
+          };
+        }
+        return trial(ctx, "Good", 0.5);
+      }
+      return trial(ctx, "Bad", 0.4);
+    },
+    { maxLimitationRounds: 1, maxExperimentRounds: 1 },
+  );
+  await f.command("start");
+  await waitFor(f.service, f.project.id, (p) => Boolean(p.pendingExperiment));
+  await f.command("pause");
+  const paused = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "paused",
+  );
+  assert.equal(
+    paused.experiments.filter((e) => e.stage === "baseline").length,
+    1,
+  );
+  assert.equal(paused.runs[0].pendingMatrix.nextIndex, 1);
+  assert.equal(paused.stages.filter((s) => s.stage === "baseline").length, 0);
+  const first = paused.experiments[0].id;
+  await new Promise((r) => setTimeout(r, 20));
+  await f.command("resume");
+  const done = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "exhausted",
+  );
+  assert.equal(implementations, 1);
+  assert.equal(
+    done.experiments.filter((e) => e.stage === "baseline").length,
+    2,
+  );
+  assert.equal(done.experiments.filter((e) => e.id === first).length, 1);
+});
+
+test("post-selection receipts and ablations bind to the chosen idea, method revision and complete selected grid", async () => {
+  const { applyPacket } = await import("../src/controller.js");
+  const { hash } = await import("../src/store.js");
+  const protocol = {
+    dataset: "suite",
+    split: "test",
+    metrics: [{ name: "accuracy", direction: "maximize", tolerance: 0 }],
+    benchmarks: [
+      {
+        id: "a",
+        dataset: "A",
+        split: "test-A",
+        scopes: ["subset", "full"],
+        seeds: [1],
+      },
+      { id: "b", dataset: "B", split: "test-B", scopes: ["full"], seeds: [1] },
+    ],
+  };
+  const inputs = {
+    code: [{ path: "model", sha256: "code" }],
+    evaluator: [{ path: "eval", sha256: "eval" }],
+    data: [{ path: "data", sha256: "data" }],
+  };
+  const full = protocol.benchmarks.map((b) => ({
+    id: `full-${b.id}`,
+    projectId: "p",
+    runId: "r",
+    stage: "full",
+    ideaId: "idea-A",
+    methodRevision: 0,
+    parentExperimentIds: [],
+    benchmarkId: b.id,
+    dataset: b.dataset,
+    split: b.split,
+    seed: 1,
+    protocolHash: hash(protocol),
+    status: "completed",
+    exitCode: 0,
+    cleanupVerified: true,
+    inputsUnchanged: true,
+    inputs,
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.8 }],
+  }));
+  const ablations = full.map((e) => ({
+    ...structuredClone(e),
+    id: e.id.replace("full", "ablation"),
+    stage: "ablation",
+    parentExperimentIds: full.map((e) => e.id),
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.6 }],
+  }));
+  const state = {
+    id: "p",
+    activeRunId: "r",
+    stage: "ablation",
+    status: "running",
+    protocol,
+    policy: { maxEngineeringRounds: 2, maxAblationRefinements: 1 },
+    ideas: [],
+    experiments: [...full, ...ablations],
+    runs: [
+      {
+        id: "r",
+        currentIdeaId: "idea-B",
+        bestIdeaId: "idea-A",
+        bestExperimentIds: full.map((e) => e.id),
+        methodRevision: 0,
+        engineering: 0,
+        counters: { ablationRefinements: 0 },
+      },
+    ],
+    files: [],
+    stages: [],
+    reviews: [],
+    downstreamStale: { ablations: true },
+  };
+  const packet = {
+    verdict: "Good",
+    rationale: "Removal reduces heldout accuracy",
+    components: [
+      {
+        name: "component",
+        removed: true,
+        experimentId: ablations[0].id,
+        experimentIds: ablations.map((e) => e.id),
+      },
+    ],
+    experimentIds: ablations.map((e) => e.id),
+    evidence: [],
+  };
+  for (const mutation of [
+    (p) => {
+      p.experiments.at(-1).ideaId = "idea-B";
+    },
+    (p) => {
+      p.experiments.at(-1).methodRevision = 1;
+    },
+    (p) => {
+      p.experiments.at(-1).inputs.evaluator[0].sha256 = "changed";
+    },
+    (p) => {
+      p.experiments.at(-1).parentExperimentIds = [];
+    },
+  ]) {
+    const p = structuredClone(state);
+    mutation(p);
+    assert.throws(() => applyPacket(p, packet), { code: "INVALID_PACKET" });
+  }
+  assert.throws(
+    () =>
+      applyPacket(structuredClone(state), {
+        ...packet,
+        components: [
+          { name: "partial", removed: true, experimentIds: [ablations[0].id] },
+        ],
+      }),
+    { code: "INVALID_PACKET" },
+  );
+  const p = structuredClone(state);
+  applyPacket(p, packet);
+  assert.equal(p.stage, "draft");
+  assert.equal(p.reviews[0].componentComparisons[0].comparisons.length, 2);
+  assert.equal(p.downstreamStale.ablations, false);
+  const declared = structuredClone(state);
+  applyPacket(declared, {
+    ...packet,
+    experimentIds: [ablations[0].id],
+    components: [
+      {
+        name: "declared-small-grid",
+        removed: true,
+        benchmarkIds: ["a"],
+        experimentIds: [ablations[0].id],
+      },
+    ],
+  });
+  assert.equal(
+    declared.reviews[0].componentComparisons[0].comparisons.length,
+    1,
+  );
+});
+
+test("automatic isolated audit executes typed reruns before reporting current integrity passes", async (t) => {
+  let auditImplementations = 0,
+    auditCritiques = 0;
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      const r = ctx.snapshot.runs.at(-1);
+      if (ctx.stage === "baseline") return trial(ctx, "Good", 0.5);
+      if (["subset", "full"].includes(ctx.stage))
+        return trial(ctx, "Good", 0.75);
+      if (ctx.stage === "selection")
+        return {
+          ideaId: ctx.snapshot.ideas.find((i) => i.status === "successful").id,
+          metric: "accuracy",
+          rubric: "Heldout accuracy",
+          rationale: "Selected measured success",
+          evidence: ["sources/paper.txt"],
+        };
+      if (ctx.stage === "ablation")
+        return {
+          verdict: "Good",
+          rationale: "Component removal check",
+          components: [
+            { name: "component", removed: true, experimentId: "$new" },
+          ],
+          experiments: [toyExperiment(0.6)],
+          experimentIds: ["$new"],
+          evidence: ["sources/paper.txt"],
+        };
+      if (ctx.stage === "draft")
+        return {
+          artifacts: [
+            { path: "manuscript/audited.md", content: "Toy accuracy is 0.75." },
+          ],
+          artifact: "manuscript/audited.md",
+          bibliography: [],
+          claims: [
+            {
+              text: "Toy accuracy 0.75",
+              codePath: `experiments/${r.bestExperimentIds[0]}/inputs/code.js`,
+              experimentIds: r.bestExperimentIds,
+            },
+          ],
+          evidence: ["sources/paper.txt"],
+        };
+      if (ctx.stage === "review")
+        return { score: 8, issues: [], evidence: ["manuscript/audited.md"] };
+      if (ctx.stage === "meta_review")
+        return {
+          decision: "accept",
+          rationale: "Bounded deterministic fixture accepted",
+          evidence: ["manuscript/audited.md"],
+        };
+      if (ctx.stage === "audit") {
+        if (ctx.phase !== "critique") {
+          auditImplementations++;
+          return {
+            artifacts: [
+              {
+                path: "reviews/specification.md",
+                content:
+                  "Toy executable checks validate frozen declared inputs; fixture semantic review.",
+              },
+            ],
+            experiments: [
+              { ...toyExperiment(0.75), stage: "reproduction" },
+              {
+                ...toyExperiment(0.75),
+                stage: "specification",
+                argv: [
+                  process.execPath,
+                  "-e",
+                  `console.log('{"accuracy":0.75,"specificationPass":true}')`,
+                ],
+              },
+            ],
+            evidence: ["manuscript/audited.md"],
+          };
+        }
+        auditCritiques++;
+        assert.deepEqual(
+          ctx.executionReceipts.map((e) => e.stage),
+          ["reproduction", "specification"],
+        );
+        return {
+          reports: [
+            {
+              dimension: "reproduction",
+              status: "pass",
+              engine: "deterministic fixture",
+              evidence: ["manuscript/audited.md"],
+              checks: { rerunExperimentIds: ["$new:reproduction"] },
+            },
+            {
+              dimension: "specification",
+              status: "pass",
+              engine: "deterministic fixture",
+              evidence: ["reviews/specification.md"],
+              checks: {
+                enforcement: "isolated",
+                specificationExperimentIds: ["$new:specification"],
+                semanticReviewArtifact: "reviews/specification.md",
+              },
+            },
+            {
+              dimension: "references",
+              status: "pass",
+              engine: "empty bibliography check",
+              evidence: ["manuscript/audited.md"],
+              checks: { resolved: [] },
+            },
+            {
+              dimension: "method",
+              status: "pass",
+              engine: "deterministic claim map",
+              evidence: ["manuscript/audited.md"],
+              checks: { claimMappings: ctx.snapshot.manuscript.claims },
+            },
+          ],
+          evidence: ["manuscript/audited.md"],
+        };
+      }
+      throw Error(ctx.stage);
+    },
+    {
+      isolation: "bwrap",
+      maxLimitationRounds: 1,
+      maxExperimentRounds: 1,
+      maxSuccessfulIdeas: 1,
+    },
+  );
+  await f.command("start");
+  const p = await waitFor(f.service, f.project.id, (p) =>
+    ["completed_unverified", "execution_error"].includes(p.status),
+  );
+  assert.equal(
+    p.status,
+    "completed_unverified",
+    JSON.stringify(p.runs[0].error),
+  );
+  assert.equal(auditImplementations, 1);
+  assert.equal(auditCritiques, 1);
+  assert.equal(p.audits.filter((a) => a.status === "pass").length, 4);
+  assert.equal((await f.command("export")).integrity, "passed");
+  await f.command("record", {
+    path: "notes/changed-code.md",
+    content: "Change code invalidates dependent verification.",
+    changeKind: "code",
+  });
+  assert.equal((await f.command("export")).integrity, "unverified");
+});
+
+test("successful meta refinement starts a fresh bounded peer-review cycle for the changed method", async () => {
+  const { applyPacket } = await import("../src/controller.js");
+  const { hash } = await import("../src/store.js");
+  const protocol = {
+    dataset: "toy",
+    split: "test",
+    metrics: [{ name: "accuracy", direction: "maximize", tolerance: 0 }],
+    benchmarks: [
+      {
+        id: "default",
+        dataset: "toy",
+        split: "test",
+        scopes: ["subset", "full"],
+        seeds: [1],
+      },
+    ],
+  };
+  const original = {
+    id: "old",
+    projectId: "p",
+    runId: "r",
+    stage: "full",
+    ideaId: "A",
+    methodRevision: 0,
+    parentExperimentIds: [],
+    benchmarkId: "default",
+    dataset: "toy",
+    split: "test",
+    seed: 1,
+    protocolHash: hash(protocol),
+    status: "completed",
+    exitCode: 0,
+    cleanupVerified: true,
+    inputsUnchanged: true,
+    inputs: {
+      code: [{ path: "model", sha256: "old-code" }],
+      evaluator: [{ path: "eval", sha256: "eval" }],
+      data: [{ path: "data", sha256: "data" }],
+    },
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.8 }],
+  };
+  const refined = {
+    ...structuredClone(original),
+    id: "refined",
+    stage: "meta_refinement",
+    methodRevision: 1,
+    parentExperimentIds: ["old"],
+    inputs: {
+      ...structuredClone(original.inputs),
+      code: [{ path: "model", sha256: "new-code" }],
+    },
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.9 }],
+  };
+  const p = {
+    id: "p",
+    activeRunId: "r",
+    stage: "meta_refinement",
+    status: "running",
+    protocol,
+    policy: {
+      maxEngineeringRounds: 2,
+      maxReviewRounds: 2,
+      maxAblationRefinements: 1,
+      reviewAcceptScore: 8,
+    },
+    ideas: [],
+    experiments: [original, refined],
+    runs: [
+      {
+        id: "r",
+        bestIdeaId: "A",
+        bestExperimentIds: ["old"],
+        methodRevision: 0,
+        methodReviewRounds: 2,
+        engineering: 0,
+        selectionMetric: "accuracy",
+        counters: {
+          reviewRounds: 2,
+          ablationRefinements: 1,
+          metaRefinements: 1,
+        },
+        refinementFailures: [],
+      },
+    ],
+    files: [
+      { path: "manuscript/revised.md", sha256: "draft" },
+      { path: "methods/new.js", sha256: "new-code" },
+    ],
+    stages: [],
+    reviews: [],
+    audits: [],
+  };
+  applyPacket(p, {
+    verdict: "Good",
+    rationale: "Verified paired improvement",
+    experimentIds: ["refined"],
+    evidence: [],
+  });
+  assert.equal(p.stage, "ablation");
+  assert.equal(p.runs[0].methodRevision, 1);
+  assert.equal(p.runs[0].methodReviewRounds, 0);
+  const removed = {
+    ...structuredClone(refined),
+    id: "ablation",
+    stage: "ablation",
+    parentExperimentIds: ["refined"],
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.6 }],
+  };
+  p.experiments.push(removed);
+  applyPacket(p, {
+    verdict: "Good",
+    rationale: "Re-ablated changed method",
+    experimentIds: ["ablation"],
+    components: [
+      { name: "component", removed: true, experimentId: "ablation" },
+    ],
+    evidence: [],
+  });
+  assert.equal(p.stage, "draft");
+  applyPacket(p, {
+    artifact: "manuscript/revised.md",
+    bibliography: [],
+    claims: [
+      {
+        text: "Revised result",
+        codePath: "methods/new.js",
+        experimentIds: ["refined"],
+      },
+    ],
+    evidence: [],
+  });
+  assert.equal(p.stage, "review");
+  applyPacket(p, { score: 7, issues: [], evidence: [] });
+  assert.equal(p.stage, "rebuttal");
+  applyPacket(p, {
+    artifact: "manuscript/revised.md",
+    experimentIds: [],
+    changes: [],
+    evidence: [],
+  });
+  assert.equal(p.stage, "review");
+  applyPacket(p, { score: 7, issues: [], evidence: [] });
+  assert.equal(p.stage, "meta_review");
+  assert.equal(p.runs[0].counters.reviewRounds, 4);
+  assert.equal(p.runs[0].methodReviewRounds, 2);
 });

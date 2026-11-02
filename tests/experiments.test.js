@@ -178,3 +178,90 @@ test("receipt preserves frozen input bytes and hashes every owned output", async
     /accuracy/,
   );
 });
+
+test("restart retains unresolved ownership when leader exited but inherited-stdio descendants survive", async (t) => {
+  const { spawn } = await import("node:child_process");
+  const { createResearchService } = await import("../src/service.js");
+  const { stopOwnedGroup } = await import("../src/experiments.js");
+  const f = await setup(t);
+  const root = path.join(f.dir, "state");
+  const serviceUrl = new URL("../src/service.js", import.meta.url).href;
+  const source = `import {createResearchService} from ${JSON.stringify(serviceUrl)};const s=await createResearchService({root:${JSON.stringify(root)},dispatch:async()=>({})});let p=await s.create({title:'crash',question:'recovery',cwd:${JSON.stringify(f.cwd)},sessionId:'crash-session',policy:{maxExecutionRetries:0}});await s.command(p.id,{action:'start',expectedRevision:p.revision,idempotencyKey:'start'});while((p=await s.load(p.id)).status!=='execution_error')await new Promise(r=>setTimeout(r,5));await s.command(p.id,{action:'experiment',stage:'manual',expectedRevision:p.revision,idempotencyKey:'spawn',experiment:{argv:[${JSON.stringify(process.execPath)},'-e',"const c=require('node:child_process').spawn('/usr/bin/sleep',['30'],{stdio:'inherit'});console.log(c.pid);setTimeout(()=>process.exit(0),20);"]}});setInterval(()=>{},1000);`;
+  const owner = spawn(process.execPath, ["--input-type=module", "-e", source], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  owner.stderr.on("data", (b) => (stderr += b));
+  let p, group, reopened;
+  try {
+    for (let i = 0; i < 500; i++) {
+      try {
+        const projects = await fs.readdir(root);
+        const id = projects.find((x) => !x.startsWith("."));
+        if (id) {
+          p = JSON.parse(
+            await fs.readFile(path.join(root, id, "research.json"), "utf8"),
+          );
+          if (p.pendingExperiment?.pid) {
+            group = p.pendingExperiment.processGroup;
+            try {
+              await fs.access(`/proc/${group}/stat`);
+            } catch {
+              break;
+            }
+          }
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(group, stderr);
+    await assert.rejects(fs.access(`/proc/${group}/stat`));
+    const output = await fs.readFile(
+      path.join(
+        root,
+        p.id,
+        "experiments",
+        p.pendingExperiment.id,
+        "stdout.txt",
+      ),
+      "utf8",
+    );
+    const descendant = Number(output.trim());
+    assert.ok(descendant > 1);
+    process.kill(descendant, 0);
+    owner.kill("SIGKILL");
+    await new Promise((resolve) => owner.once("exit", resolve));
+    reopened = await createResearchService({
+      root,
+      dispatch: async () => ({}),
+    });
+    const recovered = await reopened.load(p.id);
+    assert.equal(recovered.status, "cleanup_unverified");
+    assert.equal(recovered.pendingExperiment.processGroup, group);
+    for (const action of ["start", "resume", "experiment"])
+      await assert.rejects(
+        reopened.command(p.id, {
+          action,
+          expectedRevision: recovered.revision,
+          idempotencyKey: `blocked-${action}`,
+          experiment: { argv: [process.execPath, "-e", ""] },
+        }),
+        { code: "CLEANUP_UNVERIFIED" },
+      );
+    process.kill(descendant, 0);
+    await stopOwnedGroup(group);
+    await reopened.dispose();
+    reopened = await createResearchService({
+      root,
+      dispatch: async () => ({}),
+    });
+    const reconciled = await reopened.load(p.id);
+    assert.equal(reconciled.status, "paused");
+    assert.equal(reconciled.pendingExperiment, null);
+    assert.equal(reconciled.recovery.reconciliation.cleanupVerified, true);
+  } finally {
+    if (group) await stopOwnedGroup(group);
+    owner.kill("SIGKILL");
+    if (reopened) await reopened.dispose();
+  }
+});

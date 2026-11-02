@@ -29,17 +29,28 @@ export function identifier(value) {
 }
 export const within = (root, file) =>
   file === root || file.startsWith(root + path.sep);
-// Reject every symlink, even an in-root link: this also prevents an attacker swapping an ancestor.
-export async function safePath(root, relative, { allowMissing = false } = {}) {
+/** One lexical identity is used for authorization, writes, registry and citations. */
+export function canonicalPath(relative) {
   if (
     typeof relative !== "string" ||
     !relative ||
     path.isAbsolute(relative) ||
     relative.includes("\0") ||
-    relative.split(/[\\/]/).some((x) => x === "..") ||
-    relative.includes("\\")
+    relative.includes("\\") ||
+    relative.split("/").includes("..")
   )
     fail("PATH_ESCAPE", "Artifact path must be project-relative");
+  const canonical = relative
+    .split("/")
+    .filter((part) => part && part !== ".")
+    .join("/");
+  if (!canonical)
+    fail("PATH_ESCAPE", "Artifact path must name a project-relative file");
+  return canonical;
+}
+// Reject every symlink, even an in-root link.
+export async function safePath(root, relative, { allowMissing = false } = {}) {
+  relative = canonicalPath(relative);
   const base = await fs.realpath(root);
   let current = base;
   for (const part of relative.split("/").filter((x) => x && x !== ".")) {

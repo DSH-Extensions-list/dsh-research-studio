@@ -40,7 +40,7 @@ function alive(pid) {
     return e.code === "EPERM";
   }
 }
-async function members(group) {
+export async function processGroupMembers(group) {
   if (process.platform !== "linux") return [];
   const out = [];
   for (const name of await fs.readdir("/proc")) {
@@ -53,6 +53,44 @@ async function members(group) {
     } catch {}
   }
   return out;
+}
+/** Missing leader identity never authorizes signalling a nonempty group. */
+export async function reconcileOwnedGroup(job) {
+  if (process.platform !== "linux")
+    return { cleanupVerified: false, reason: "process_identity_unavailable" };
+  const group = job.processGroup ?? job.pid;
+  if (!Number.isInteger(group) || group <= 1)
+    return { cleanupVerified: false, reason: "invalid_group_identity" };
+  const members = await processGroupMembers(group);
+  if (!members.length)
+    return {
+      cleanupVerified: true,
+      reason: "recorded_group_empty",
+      members: [],
+    };
+  let leaderMatches = false;
+  try {
+    const stat = await fs.readFile(`/proc/${job.pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    leaderMatches =
+      Boolean(job.startTicks) &&
+      fields[19] === job.startTicks &&
+      Number(fields[2]) === group;
+  } catch {}
+  if (!leaderMatches)
+    return {
+      cleanupVerified: false,
+      reason: "leader_identity_unavailable_with_live_group",
+      members,
+    };
+  const cleanupVerified = await stopOwnedGroup(group);
+  return {
+    cleanupVerified,
+    reason: cleanupVerified
+      ? "owned_group_stopped"
+      : "owned_group_cleanup_unverified",
+    members: await processGroupMembers(group),
+  };
 }
 export async function stopOwnedGroup(pid) {
   if (!Number.isInteger(pid) || pid <= 1) return false;
@@ -70,7 +108,7 @@ export async function stopOwnedGroup(pid) {
   for (let i = 0; i < 30; i++) {
     if (
       process.platform === "linux"
-        ? (await members(pid)).length === 0
+        ? (await processGroupMembers(pid)).length === 0
         : !alive(pid)
     )
       return true;
@@ -116,6 +154,8 @@ export async function runExperiment({
   split = null,
   stage = "manual",
   ideaId = null,
+  methodRevision = 0,
+  parentExperimentIds = [],
   runId = null,
   projectId = null,
   timeoutMs = 60000,
@@ -123,6 +163,7 @@ export async function runExperiment({
   signal,
   env = {},
   onSpawn,
+  admit,
   isolation = "supervised",
   id = randomUUID(),
 }) {
@@ -172,7 +213,7 @@ export async function runExperiment({
   }
   const stdout = `${relative}/stdout.txt`,
     stderr = `${relative}/stderr.txt`;
-  const startedAt = new Date().toISOString();
+  let startedAt = new Date().toISOString();
   let bytes = 0,
     out = "",
     status = "running",
@@ -258,13 +299,26 @@ export async function runExperiment({
     "wx",
     0o600,
   );
-  const child = spawn(launchArgv[0], launchArgv.slice(1), {
-    cwd,
-    env: allowedEnv,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    shell: false,
-  });
+  let child;
+  try {
+    if (signal?.aborted)
+      fail("CANCELLED", "Experiment cancelled before admission");
+    const launch = () => {
+      startedAt = new Date().toISOString();
+      return spawn(launchArgv[0], launchArgv.slice(1), {
+        cwd,
+        env: allowedEnv,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        shell: false,
+      });
+    };
+    child = admit ? await admit(launch) : launch();
+  } catch (error) {
+    await outFd.close();
+    await errFd.close();
+    throw error;
+  }
   pid = child.pid ?? null;
   const stop = (reason) => {
     if (status === "running") {
@@ -349,6 +403,8 @@ export async function runExperiment({
     runId,
     stage,
     ideaId,
+    methodRevision,
+    parentExperimentIds,
     argv,
     cwd,
     inputs: before,

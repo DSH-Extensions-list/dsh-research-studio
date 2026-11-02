@@ -24,13 +24,12 @@ import {
   text,
   identifier,
   safePath,
-  atomicJson,
+  canonicalPath,
 } from "./store.js";
 import {
   runExperiment,
   verifyReceipt,
-  hashInputs,
-  stopOwnedGroup,
+  reconcileOwnedGroup,
 } from "./experiments.js";
 import {
   validatePolicy,
@@ -43,8 +42,19 @@ import {
   AUDIT_DIMENSIONS,
   stagePacketSchema,
   STAGE_SCHEMAS,
+  executionSubject,
+  MAX_MATRIX_EXPERIMENTS,
 } from "./controller.js";
 
+const CRITIC_STAGES = new Set([
+  "baseline",
+  "subset",
+  "full",
+  "ablation",
+  "ablation_refinement",
+  "meta_refinement",
+  "audit",
+]);
 const liveStatuses = ["running", "pausing", "waiting_for_checkpoint"];
 const actions = [
   "bind",
@@ -109,6 +119,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
     kind = "evidence",
     internal = false,
   ) {
+    relative = canonicalPath(relative);
     if (!Buffer.isBuffer(content))
       text(content, "artifact content", 20_000_000);
     if (Buffer.isBuffer(content) && content.length > 20_000_000)
@@ -182,28 +193,31 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         p.status === "cancelling" ||
         p.pendingExperiment
       ) {
-        if (p.pendingExperiment?.pid) {
-          const job = p.pendingExperiment;
-          let matching = false;
-          try {
-            const stat = await fs.readFile(`/proc/${job.pid}/stat`, "utf8");
-            matching =
-              job.startTicks &&
-              stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ===
-                job.startTicks;
-          } catch {}
-          if (matching) await stopOwnedGroup(job.pid);
-        }
-        p.status = "paused";
+        const pending = p.pendingExperiment;
+        const reconciliation = pending
+          ? await reconcileOwnedGroup(pending)
+          : { cleanupVerified: true, reason: "no_pending_process" };
+        p.status = reconciliation.cleanupVerified
+          ? "paused"
+          : "cleanup_unverified";
         p.recovery = {
           reason: "interrupted_on_restart",
           at: stamp(),
-          pendingExperiment: p.pendingExperiment ?? null,
+          pendingExperiment: pending ?? null,
+          reconciliation,
         };
-        p.pendingExperiment = null;
+        if (reconciliation.cleanupVerified) {
+          p.pendingExperiment = null;
+          if (pending && p.activeRunId && activeRun(p).pendingMatrix)
+            activeRun(p).pendingMatrix.interruptedCell = {
+              index: activeRun(p).pendingMatrix.nextIndex,
+              job: pending,
+              at: stamp(),
+            };
+        } else p.pendingExperiment = { ...pending, cleanup: reconciliation };
         if (p.activeRunId) {
           const r = activeRun(p);
-          r.status = "paused";
+          r.status = p.status;
           for (const a of r.attempts)
             if (a.status === "running") a.status = "interrupted";
         }
@@ -213,7 +227,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
     await store.close();
     throw e;
   }
-  async function execute(p, spec, signal, stage = p.stage) {
+  async function execute(p, spec, signal, stage = p.stage, matrix = null) {
     const dir = await store.projectRoot(p.id);
     const timeoutMs = Math.min(
       spec.timeoutMs ?? p.policy.experimentTimeoutMs,
@@ -227,6 +241,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         "INVALID_INPUT",
         "Experiment benchmarkId must be declared in frozen protocol",
       );
+    const subject = executionSubject(p, stage);
     const receipt = await runExperiment({
       cwd: spec.cwd ? await safePath(p.cwd, spec.cwd) : p.cwd,
       authorizedCwd: p.cwd,
@@ -242,12 +257,24 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       protocolHash: p.protocol ? hash(p.protocol) : null,
       isolation: p.policy.isolation,
       stage,
-      ideaId: activeRun(p).currentIdeaId ?? null,
+      ...subject,
       runId: p.activeRunId,
       projectId: p.id,
       timeoutMs,
       maxOutputBytes: p.policy.maxOutputBytes,
       signal,
+      admit: (launch) =>
+        store.exclusive(p.id, async () => {
+          const current = await store.load(p.id);
+          if (current.status !== "running")
+            fail(
+              "PAUSE_CHECKPOINT",
+              "Experiment admission withheld after pause/cancel",
+            );
+          if (current.pendingExperiment?.cleanup?.cleanupVerified === false)
+            fail("CLEANUP_UNVERIFIED", "Unresolved prior compute lease");
+          return launch();
+        }),
       onSpawn: async (job) => {
         let startTicks = null;
         try {
@@ -272,8 +299,30 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
     await mutate(
       p.id,
       async (current) => {
-        current.pendingExperiment = null;
+        if (receipt.cleanupVerified) current.pendingExperiment = null;
+        else {
+          current.pendingExperiment = {
+            ...current.pendingExperiment,
+            cleanup: {
+              cleanupVerified: false,
+              reason: "process_group_cleanup_unverified",
+            },
+          };
+          current.status = "cleanup_unverified";
+          activeRun(current).status = "cleanup_unverified";
+        }
         current.experiments.push(receipt);
+        if (matrix) {
+          const pending = activeRun(current).pendingMatrix;
+          if (pending?.id !== matrix.id || pending.nextIndex !== matrix.index)
+            fail(
+              "INVALID_STATE",
+              "Matrix receipt does not match its durable cell",
+            );
+          pending.receiptIds.push(receipt.id);
+          pending.nextIndex = matrix.index + 1;
+        }
+
         for (const file of [
           ...Object.keys(receipt.artifactHashes),
           `experiments/${receipt.id}/receipt.json`,
@@ -319,6 +368,36 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         if (drivers.get(id) === job) drivers.delete(id);
       });
   }
+  async function checkpointMatrix(id, attemptId) {
+    await mutate(
+      id,
+      (current) => {
+        if (!["pausing", "waiting_for_checkpoint"].includes(current.status))
+          return;
+        current.status = "paused";
+        const r = activeRun(current);
+        r.status = "paused";
+        const attempt = r.attempts.find((a) => a.id === attemptId);
+        if (attempt) attempt.status = "checkpointed";
+      },
+      "matrix_checkpoint",
+    );
+  }
+  async function dispatchStage(request) {
+    let result;
+    await store.exclusive(request.projectId, async () => {
+      const current = await store.load(request.projectId);
+      if (request.signal.aborted || disposed)
+        fail("CANCELLED", "Stage cancelled before admission");
+      if (current.status !== "running" || current.activeRunId !== request.runId)
+        fail("PAUSE_CHECKPOINT", "Stage admission withheld after pause/cancel");
+      // Invoke under the same project transaction as pause, but never hold it
+      // while the admitted worker runs or cleans up.
+      result = Promise.resolve(dispatch(request));
+      result.catch(() => {});
+    });
+    return result;
+  }
   async function drive(id, signal) {
     while (!signal.aborted && !disposed) {
       let p = await store.load(id);
@@ -344,55 +423,42 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       let result, error;
       try {
         const pending = activeRun(p).pendingCritique;
+        let matrix = activeRun(p).pendingMatrix;
         result =
           pending?.stage === stage
             ? pending.proposal
-            : await dispatch({
-                projectId: id,
-                runId,
-                stage,
-                prompt: promptFor(p),
-                requirements: STAGE_SCHEMAS[stage],
-                packetSchema: [
-                  "baseline",
-                  "subset",
-                  "full",
-                  "ablation",
-                  "ablation_refinement",
-                  "meta_refinement",
-                ].includes(stage)
-                  ? {
-                      type: "object",
-                      properties: {
-                        experiments:
-                          stagePacketSchema(stage).properties.experiments,
-                        artifacts:
-                          stagePacketSchema(stage).properties.artifacts,
-                      },
-                      required: ["experiments"],
-                      additionalProperties: true,
-                    }
-                  : stagePacketSchema(stage),
-                signal,
-                sessionId: p.sessionId,
-                snapshot: clone(p),
-                projectRoot: await store.projectRoot(id),
-                phase: [
-                  "baseline",
-                  "subset",
-                  "full",
-                  "ablation",
-                  "ablation_refinement",
-                  "meta_refinement",
-                ].includes(stage)
-                  ? "implement"
-                  : "stage",
-              });
+            : matrix?.stage === stage
+              ? matrix.proposal
+              : await dispatchStage({
+                  projectId: id,
+                  runId,
+                  stage,
+                  prompt: promptFor(p),
+                  requirements: STAGE_SCHEMAS[stage],
+                  packetSchema: CRITIC_STAGES.has(stage)
+                    ? {
+                        type: "object",
+                        properties: {
+                          experiments:
+                            stagePacketSchema(stage).properties.experiments,
+                          artifacts:
+                            stagePacketSchema(stage).properties.artifacts,
+                        },
+                        required: ["experiments"],
+                        additionalProperties: true,
+                      }
+                    : stagePacketSchema(stage),
+                  signal,
+                  sessionId: p.sessionId,
+                  snapshot: clone(p),
+                  projectRoot: await store.projectRoot(id),
+                  phase: CRITIC_STAGES.has(stage) ? "implement" : "stage",
+                });
         if (signal.aborted) break;
         if (!result || typeof result !== "object")
           fail("INVALID_PACKET", "Stage packet must be an object");
-        const newIds = [...(pending?.receiptIds ?? [])];
-        if (!pending && result.artifacts) {
+        const newIds = [...(pending?.receiptIds ?? matrix?.receiptIds ?? [])];
+        if (!pending && !matrix && result.artifacts) {
           if (
             !Array.isArray(result.artifacts) ||
             result.artifacts.length > 1000
@@ -415,17 +481,79 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             { stage },
           );
         }
-        if (!pending && result.experiments) {
-          if (
-            !Array.isArray(result.experiments) ||
-            result.experiments.length > 20
-          )
-            fail("INVALID_PACKET", "At most 20 experiments per packet");
-          for (const spec of result.experiments) {
-            if (signal.aborted) break;
+        if (!pending && (matrix || result.experiments)) {
+          if (!matrix) {
+            if (
+              !Array.isArray(result.experiments) ||
+              result.experiments.length > MAX_MATRIX_EXPERIMENTS
+            )
+              fail(
+                "INVALID_PACKET",
+                `At most ${MAX_MATRIX_EXPERIMENTS} experiments per packet`,
+              );
+            await mutate(
+              id,
+              (current) => {
+                activeRun(current).pendingMatrix = {
+                  id: randomUUID(),
+                  stage,
+                  proposal: result,
+                  experiments: result.experiments,
+                  nextIndex: 0,
+                  receiptIds: [],
+                  at: stamp(),
+                };
+              },
+              "matrix_planned",
+              { stage },
+            );
+          }
+          while (true) {
             const current = await store.load(id);
-            if (!liveStatuses.includes(current.status)) break;
-            const receipt = await execute(current, spec, signal, stage);
+            matrix = activeRun(current).pendingMatrix;
+            if (signal.aborted || disposed) return;
+            if (current.status !== "running") {
+              if (
+                ["pausing", "waiting_for_checkpoint"].includes(current.status)
+              )
+                await checkpointMatrix(id, attemptId);
+              return;
+            }
+            if (matrix.nextIndex >= matrix.experiments.length) break;
+            const spec = matrix.experiments[matrix.nextIndex];
+            const executionStage =
+              stage === "audit" ? (spec.stage ?? spec.kind) : stage;
+            if (
+              stage === "audit" &&
+              !["reproduction", "specification"].includes(executionStage)
+            )
+              fail(
+                "INVALID_PACKET",
+                "Audit experiments require reproduction/specification stage",
+              );
+            if (
+              stage !== "audit" &&
+              ((spec.stage && spec.stage !== stage) ||
+                (spec.kind && spec.kind !== stage))
+            )
+              fail(
+                "INVALID_PACKET",
+                "Experiment stage cannot override its owning research stage",
+              );
+            if (
+              stage === "audit" &&
+              spec.stage &&
+              spec.kind &&
+              spec.stage !== spec.kind
+            )
+              fail("INVALID_PACKET", "Conflicting audit experiment roles");
+            const receipt = await execute(
+              current,
+              spec,
+              signal,
+              executionStage,
+              { id: matrix.id, index: matrix.nextIndex },
+            );
             newIds.push(receipt.id);
             if (receipt.status !== "completed")
               fail(
@@ -435,28 +563,44 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           }
         }
         if (signal.aborted) break;
+        const generated = (await store.load(id)).experiments.filter((e) =>
+          newIds.includes(e.id),
+        );
+        function tokenIds(value) {
+          if (value === "$new") return newIds;
+          const match = /^\$new:(reproduction|specification)$/.exec(value);
+          return match
+            ? generated.filter((e) => e.stage === match[1]).map((e) => e.id)
+            : null;
+        }
         function resolveNew(value) {
           if (Array.isArray(value))
-            return value.flatMap((x) =>
-              x === "$new" ? newIds : [resolveNew(x)],
-            );
+            return value.flatMap((item) => {
+              const ids = typeof item === "string" ? tokenIds(item) : null;
+              return ids ?? [resolveNew(item)];
+            });
           if (value && typeof value === "object")
             return Object.fromEntries(
-              Object.entries(value).map(([k, v]) => [k, resolveNew(v)]),
+              Object.entries(value).map(([key, item]) => [
+                key,
+                resolveNew(item),
+              ]),
             );
-          return value === "$new" ? newIds[0] : value;
+          if (typeof value === "string") {
+            const ids = tokenIds(value);
+            if (ids) {
+              if (!ids.length)
+                fail(
+                  "INVALID_PACKET",
+                  "Receipt token has no executed experiments",
+                );
+              return ids[0];
+            }
+          }
+          return value;
         }
         result = resolveNew(result);
-        if (
-          [
-            "baseline",
-            "subset",
-            "full",
-            "ablation",
-            "ablation_refinement",
-            "meta_refinement",
-          ].includes(stage)
-        ) {
+        if (CRITIC_STAGES.has(stage)) {
           if (!pending)
             await mutate(
               id,
@@ -467,6 +611,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                   receiptIds: newIds,
                   at: stamp(),
                 };
+                delete activeRun(current).pendingMatrix;
               },
               "critique_pending",
               { stage },
@@ -477,7 +622,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             (activeRun(fresh).pendingCritique?.receiptIds ?? []).includes(e.id),
           );
           const proposal = result;
-          result = await dispatch({
+          result = await dispatchStage({
             projectId: id,
             runId,
             stage,
@@ -529,6 +674,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             const implementationProvenance =
               activeRun(candidate).pendingCritique?.proposal;
             delete activeRun(candidate).pendingCritique;
+            delete activeRun(candidate).pendingMatrix;
             const a = activeRun(candidate).attempts.find(
               (a) => a.id === attemptId,
             );
@@ -536,6 +682,8 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             a.endedAt = stamp();
             a.implementationModel = implementationProvenance?.model ?? null;
             a.implementationChildId = implementationProvenance?.childId ?? null;
+            a.usage = result.usage ?? null;
+            a.implementationUsage = implementationProvenance?.usage ?? null;
             a.model = result.model ?? { assigned: null, observed: null };
             a.childId = result.childId ?? null;
             activeRun(candidate).executionRetries = 0;
@@ -554,6 +702,10 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           { stage, attemptId },
         );
       } catch (e) {
+        if (e.code === "PAUSE_CHECKPOINT") {
+          await checkpointMatrix(id, attemptId);
+          return;
+        }
         error = e;
       }
       if (error) {
@@ -619,62 +771,64 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       const authorizedCwd = await fs.realpath(cwd);
       if (!(await fs.stat(authorizedCwd)).isDirectory())
         fail("INVALID_INPUT", "cwd must be a directory");
-      return store.exclusive("_creation", async () => {
-        const digest = hash({
-          title,
-          question,
-          cwd: authorizedCwd,
-          sessionId,
-          policy,
-        });
-        if (idempotencyKey) {
-          text(idempotencyKey, "idempotencyKey", 200);
-          const existing = (await store.list()).find(
-            (p) => p.creationKey === idempotencyKey,
-          );
-          if (existing) {
-            if (existing.creationHash !== digest)
-              fail(
-                "IDEMPOTENCY_CONFLICT",
-                "Creation key used with different input",
-              );
-            return existing;
+      return store.exclusive("_ownership", () =>
+        store.exclusive("_creation", async () => {
+          const digest = hash({
+            title,
+            question,
+            cwd: authorizedCwd,
+            sessionId,
+            policy,
+          });
+          if (idempotencyKey) {
+            text(idempotencyKey, "idempotencyKey", 200);
+            const existing = (await store.list()).find(
+              (p) => p.creationKey === idempotencyKey,
+            );
+            if (existing) {
+              if (existing.creationHash !== digest)
+                fail(
+                  "IDEMPOTENCY_CONFLICT",
+                  "Creation key used with different input",
+                );
+              return existing;
+            }
           }
-        }
-        await ownSession({ id: null }, sessionId);
-        const p = {
-          schemaVersion: 1,
-          id: randomUUID(),
-          title,
-          question,
-          cwd: authorizedCwd,
-          sessionId,
-          revision: 0,
-          status: "ready",
-          stage: "protocol",
-          stages: [],
-          limitations: [],
-          ideas: [],
-          experiments: [],
-          reviews: [],
-          audits: [],
-          events: [],
-          policy,
-          runs: [],
-          activeRunId: null,
-          files: [],
-          sources: [],
-          exports: [],
-          integrity: "unverified",
-          idempotency: {},
-          createdAt: stamp(),
-          creationKey: idempotencyKey,
-          creationHash: digest,
-        };
-        const created = await store.create(p);
-        notify(created);
-        return created;
-      });
+          await ownSession({ id: null }, sessionId);
+          const p = {
+            schemaVersion: 1,
+            id: randomUUID(),
+            title,
+            question,
+            cwd: authorizedCwd,
+            sessionId,
+            revision: 0,
+            status: "ready",
+            stage: "protocol",
+            stages: [],
+            limitations: [],
+            ideas: [],
+            experiments: [],
+            reviews: [],
+            audits: [],
+            events: [],
+            policy,
+            runs: [],
+            activeRunId: null,
+            files: [],
+            sources: [],
+            exports: [],
+            integrity: "unverified",
+            idempotency: {},
+            createdAt: stamp(),
+            creationKey: idempotencyKey,
+            creationHash: digest,
+          };
+          const created = await store.create(p);
+          notify(created);
+          return created;
+        }),
+      );
     },
     async command(id, c) {
       identifier(id);
@@ -686,7 +840,11 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       let launchAfter = false,
         cancelAfter = false,
         manual = null;
-      const value = await store.exclusive(id, async () => {
+      const transaction = (fn) =>
+        c.action === "bind"
+          ? store.exclusive("_ownership", () => store.exclusive(id, fn))
+          : store.exclusive(id, fn);
+      const value = await transaction(async () => {
         const p = await store.load(id);
         if (c.projectId && c.projectId !== id)
           fail("OWNERSHIP", "Command project does not match selected project");
@@ -713,6 +871,15 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           );
         if (!actions.includes(c.action))
           fail("INVALID_ACTION", `Unknown research command ${c.action}`);
+        if (
+          (p.status === "cleanup_unverified" ||
+            p.pendingExperiment?.cleanup?.cleanupVerified === false) &&
+          ["start", "resume", "experiment", "bind"].includes(c.action)
+        )
+          fail(
+            "CLEANUP_UNVERIFIED",
+            "A previous compute job has unresolved ownership; new execution is withheld",
+          );
         switch (c.action) {
           case "bind": {
             text(c.sessionId, "sessionId", 200);
@@ -769,6 +936,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               baselineExperimentIds: [],
               bestExperimentIds: [],
               methodRevision: 0,
+              methodReviewRounds: 0,
               refinementFailures: [],
             });
             launchAfter = true;
@@ -809,6 +977,14 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               );
             if (drivers.has(id) || jobs.has(id))
               fail("BUSY", "Previous work has not released ownership");
+            if (activeRun(p).pendingMatrix?.interruptedCell) {
+              if (c.retryInterrupted !== true)
+                fail(
+                  "INTERRUPTED_EXPERIMENT",
+                  "An interrupted matrix cell requires explicit retryInterrupted authorization",
+                );
+              delete activeRun(p).pendingMatrix.interruptedCell;
+            }
             p.status = "running";
             activeRun(p).status = "running";
             activeRun(p).executionRetries = 0;
@@ -1025,6 +1201,11 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         return mutate(
           id,
           (p) => {
+            if (p.pendingExperiment?.cleanup?.cleanupVerified === false) {
+              p.status = "cleanup_unverified";
+              if (p.activeRunId) activeRun(p).status = "cleanup_unverified";
+              return;
+            }
             p.status = "cancelled";
             p.pendingExperiment = null;
             if (p.activeRunId) {
@@ -1074,6 +1255,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       return value;
     },
     async readArtifact(id, relative, options = {}) {
+      relative = canonicalPath(relative);
       const p = await store.load(id);
       const historical =
         options.hash !== undefined || options.revision !== undefined;
