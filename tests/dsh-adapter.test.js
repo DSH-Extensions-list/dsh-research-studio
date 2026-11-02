@@ -214,12 +214,22 @@ test("terminal project state releases the captured Conductor run lease while pau
   const releases = [];
   const bridge = {
     version: 1,
+    reserveRun: async () => {},
     releaseRun: (owner, run) => releases.push([owner, run]),
   };
-  const adapter = createDshAdapter({ conductorResearch: bridge });
-  adapter.syncProject({ sessionId: "s", activeRunId: "r", status: "paused" });
+  const adapter = createDshAdapter({
+    conductorResearch: bridge,
+    agents: { get: () => ({ id: "s", session: { header: {} } }) },
+  });
+  await adapter.syncProject({
+    id: "p",
+    sessionId: "s",
+    activeRunId: "r",
+    status: "paused",
+  });
   assert.equal(releases.length, 0);
-  adapter.syncProject({
+  await adapter.syncProject({
+    id: "p",
     sessionId: "s",
     activeRunId: "r",
     status: "completed_unverified",
@@ -326,4 +336,190 @@ test("binding the current Research session supplies native projection cancellati
   assert.ok(signal instanceof AbortSignal);
   await adapter.dispose();
   assert.equal(signal.aborted, true);
+});
+
+test("held/unresolved project leases survive adapter disposal and reconcile before a fresh adapter admits work", async () => {
+  const leases = new Map();
+  const released = [];
+  const owner = { id: "s", session: { id: "s", header: {} } };
+  const make = () => ({
+    agents: { get: () => owner },
+    conductorResearch: {
+      version: 1,
+      reserveRun: async ({ agent, projectId, runId }) => {
+        const old = leases.get(agent.id);
+        if (old && (old.projectId !== projectId || old.runId !== runId))
+          throw Error("conflicting owner");
+        leases.set(agent.id, { projectId, runId });
+      },
+      releaseRun: async (id, run, project) => {
+        const old = leases.get(id);
+        if (old?.runId === run && old.projectId === project) {
+          released.push([id, run]);
+          leases.delete(id);
+        }
+      },
+    },
+  });
+  let adapter = createDshAdapter(make());
+  await adapter.syncProject({
+    id: "p",
+    sessionId: "s",
+    activeRunId: "r",
+    status: "paused",
+  });
+  await adapter.dispose();
+  assert.equal(leases.get("s").runId, "r");
+  assert.equal(released.length, 0);
+  adapter = createDshAdapter(make());
+  await adapter.restoreProjects([
+    {
+      id: "p",
+      sessionId: "s",
+      activeRunId: "r",
+      status: "cleanup_unverified",
+      pendingExperiment: { pid: 123 },
+    },
+  ]);
+  assert.equal(leases.get("s").runId, "r");
+  await adapter.syncProject({
+    id: "p",
+    sessionId: "s",
+    activeRunId: "r",
+    status: "cancelled",
+    pendingExperiment: { pid: 123 },
+  });
+  assert.equal(released.length, 0);
+  await adapter.syncProject({
+    id: "p",
+    sessionId: "s",
+    activeRunId: "r",
+    status: "cancelled",
+    pendingExperiment: null,
+  });
+  assert.deepEqual(released, [["s", "r"]]);
+  await adapter.dispose();
+  assert.equal(leases.size, 0);
+});
+
+test("plugin reconciles saved held owners before publishing its Research service and keeps them through unload", async (t) => {
+  const fs = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { createResearchService } = await import("../src/service.js");
+  const Research = await import("../index.js");
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "research-owner-startup-"),
+  );
+  const root = path.join(dir, "research");
+  const leases = new Map();
+  const owner = {
+    id: "saved-owner",
+    session: { id: "saved-owner", header: {} },
+  };
+  let admitted = false;
+  const seed = await createResearchService({
+    root,
+    dispatch: async (request) => {
+      admitted = true;
+      return new Promise((resolve) =>
+        request.signal.addEventListener("abort", () => resolve({}), {
+          once: true,
+        }),
+      );
+    },
+  });
+  const project = await seed.create({
+    title: "saved",
+    question: "resume safely",
+    cwd: dir,
+    sessionId: owner.id,
+  });
+  await seed.command(project.id, {
+    action: "start",
+    expectedRevision: project.revision,
+    idempotencyKey: "start",
+  });
+  while (!admitted) await new Promise((r) => setTimeout(r, 5));
+  const expectedRun = (await seed.load(project.id)).activeRunId;
+  await seed.dispose();
+  let cleanup,
+    published = false;
+  const bridge = {
+    version: 1,
+    reserveRun: async ({ agent, projectId, runId }) => {
+      leases.set(agent.id, { projectId, runId });
+    },
+    releaseRun: async (id, run, projectId) => {
+      const held = leases.get(id);
+      if (held?.runId === run && held.projectId === projectId)
+        leases.delete(id);
+    },
+  };
+  const ctx = {
+    get: (name) =>
+      name === "workingDirectory"
+        ? { defaultDirectory: dir }
+        : name === "conductorResearch"
+          ? bridge
+          : undefined,
+    agents: { get: () => owner },
+    conductorResearch: bridge,
+    logger: { warn: () => {} },
+    provide: (name) => {
+      if (name === "researchStudio") {
+        assert.equal(leases.get(owner.id).runId, expectedRun);
+        published = true;
+      }
+    },
+    effect: (fn) => {
+      cleanup = fn();
+    },
+    inject: (names, fn) => {
+      if (names.length === 1 && names[0] === "conductorResearch")
+        return fn(ctx);
+    },
+  };
+  try {
+    await Research.apply(ctx, { projectsDir: "research" });
+    assert.equal(published, true);
+    assert.equal(leases.get(owner.id).projectId, project.id);
+    await cleanup();
+    assert.equal(leases.get(owner.id).projectId, project.id);
+  } finally {
+    if (cleanup) await cleanup();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("startup resolves a cold terminal owner before releasing its saved native lease", async () => {
+  let loaded = false,
+    released = false;
+  const owner = { id: "cold", session: { id: "cold", header: {} } };
+  const adapter = createDshAdapter({
+    agents: { get: () => (loaded ? owner : undefined) },
+    sessionController: {
+      resolveAgent: async () => {
+        loaded = true;
+        return { agent: owner };
+      },
+    },
+    conductorResearch: {
+      version: 1,
+      releaseRun: async () => {
+        assert.equal(loaded, true);
+        released = true;
+      },
+    },
+  });
+  await adapter.restoreProjects([
+    {
+      id: "p",
+      sessionId: "cold",
+      activeRunId: "r",
+      status: "completed_unverified",
+    },
+  ]);
+  assert.equal(released, true);
+  await adapter.dispose();
 });

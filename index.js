@@ -45,7 +45,26 @@ export async function apply(ctx, config = {}) {
   const service = await createResearchService({
     root,
     dispatch: (request) => adapter.dispatchStage(request),
-    onChange: (project) => adapter.syncProject(project),
+    onChange: (project) => {
+      void adapter
+        .syncProject(project)
+        .catch((error) =>
+          ctx.logger?.warn?.(`Research owner reservation: ${error.message}`),
+        );
+    },
+  });
+  try {
+    if (ctx.get("conductorResearch"))
+      await adapter.restoreProjects(await service.list());
+  } catch (error) {
+    await service.dispose();
+    await adapter.dispose();
+    throw error;
+  }
+  // Conductor may be reloaded while the project store stays mounted. Durable
+  // native owner records guard generic admission even during this restoration.
+  ctx.inject(["conductorResearch"], async () => {
+    await adapter.restoreProjects(await service.list());
   });
   ctx.provide("researchStudio", { version: 1, service, adapter, root });
   ctx.effect(() => async () => {

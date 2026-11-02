@@ -156,6 +156,9 @@ function foldChunk(state, chunk) {
 export function createDshAdapter(ctx, options = {}) {
   const feeds = new Map();
   const researchRuns = new Map();
+  const ownershipUpdates = new Map();
+  const stages = new Set();
+  let restoration = Promise.resolve();
   const lifetime = new AbortController();
   let disposed = false;
   function controller() {
@@ -291,7 +294,92 @@ export function createDshAdapter(ctx, options = {}) {
     return structuredClone({ sessionId, ...publicState });
   }
 
+  function researchBridge() {
+    return ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
+  }
+  async function ownerAgent(sessionId) {
+    let agent = ctx.agents?.get(sessionId);
+    if (!agent) {
+      const resumed = await controller().resolveAgent(sessionId);
+      if (resumed.error)
+        throw new Error(
+          resumed.error.message ?? "Could not resume the saved Research owner",
+        );
+      agent = resumed.agent;
+    }
+    if (
+      !agent ||
+      agent.id !== sessionId ||
+      agent.session?.header?.origin === "subagent"
+    )
+      throw new Error(
+        "Research reservation requires its native parent session",
+      );
+    return agent;
+  }
+  function syncProject(project) {
+    if (!project.sessionId || !project.activeRunId) return Promise.resolve();
+    const owner = project.sessionId;
+    const previous = ownershipUpdates.get(owner) ?? Promise.resolve();
+    const update = previous
+      .catch(() => {})
+      .then(async () => {
+        if (disposed) return;
+        const bridge = researchBridge();
+        const cleanTerminal =
+          !project.pendingExperiment &&
+          [
+            "completed_unverified",
+            "cancelled",
+            "exhausted",
+            "rejected",
+          ].includes(project.status);
+        if (cleanTerminal) {
+          if (bridge?.version === 1) {
+            await ownerAgent(owner);
+            await bridge.releaseRun?.(owner, project.activeRunId, project.id);
+          }
+          const saved = researchRuns.get(owner);
+          if (
+            saved?.runId === project.activeRunId &&
+            saved.projectId === project.id
+          )
+            researchRuns.delete(owner);
+        } else {
+          if (bridge?.version !== 1 || typeof bridge.reserveRun !== "function")
+            throw new Error(
+              "Conductor Research bridge v1 with owner reservation support is required",
+            );
+          const agent = await ownerAgent(owner);
+          await bridge.reserveRun({
+            agent,
+            projectId: project.id,
+            runId: project.activeRunId,
+          });
+          researchRuns.set(owner, {
+            projectId: project.id,
+            runId: project.activeRunId,
+          });
+        }
+      });
+    ownershipUpdates.set(owner, update);
+    update
+      .finally(() => {
+        if (ownershipUpdates.get(owner) === update)
+          ownershipUpdates.delete(owner);
+      })
+      .catch(() => {});
+    return update;
+  }
+  function restoreProjects(projects) {
+    restoration = restoration
+      .catch(() => {})
+      .then(() => Promise.all(projects.map(syncProject)))
+      .then(() => {});
+    return restoration;
+  }
   async function dispatchStage(request) {
+    await restoration;
     const bridge = ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
     if (!bridge || bridge.version !== 1)
       throw new Error(
@@ -324,14 +412,28 @@ export function createDshAdapter(ctx, options = {}) {
       request.phase === "critique"
         ? options.reviewerModel
         : options.workerModel;
-    if (request.runId) researchRuns.set(request.sessionId, request.runId);
-    const response = await bridge.runStage({
+    if (request.projectId && request.runId)
+      await syncProject({
+        id: request.projectId,
+        sessionId: request.sessionId,
+        activeRunId: request.runId,
+        status: "running",
+      });
+    const work = bridge.runStage({
       ...request,
       prompt: request.prompt + context,
       agent,
       cwd: request.snapshot?.cwd,
       model,
+      signal: AbortSignal.any([request.signal, lifetime.signal]),
     });
+    stages.add(work);
+    let response;
+    try {
+      response = await work;
+    } finally {
+      stages.delete(work);
+    }
     return {
       ...response.packet,
       model: response.model,
@@ -339,34 +441,16 @@ export function createDshAdapter(ctx, options = {}) {
       usage: response.usage,
     };
   }
-  function syncProject(project) {
-    if (!project.sessionId || !project.activeRunId) return;
-    const held =
-      project.pendingExperiment ||
-      [
-        "running",
-        "pausing",
-        "waiting_for_checkpoint",
-        "paused",
-        "cancelling",
-        "cleanup_unverified",
-      ].includes(project.status);
-    if (held) researchRuns.set(project.sessionId, project.activeRunId);
-    else {
-      const bridge = ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
-      bridge?.releaseRun?.(project.sessionId, project.activeRunId);
-      researchRuns.delete(project.sessionId);
-    }
-  }
   async function dispose() {
     disposed = true;
     lifetime.abort();
     for (const feed of feeds.values()) feed.abort.abort();
     await Promise.allSettled([...feeds.values()].map((feed) => feed.job));
     feeds.clear();
-    const bridge = ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
-    for (const [ownerId, runId] of researchRuns)
-      bridge?.releaseRun?.(ownerId, runId);
+    await Promise.allSettled([...stages, ...ownershipUpdates.values()]);
+    // A session/run lease describes scientific compute ownership, not this UI
+    // adapter's lifetime. Held leases survive unload until a clean terminal
+    // snapshot explicitly releases them (and are restored from native events).
     researchRuns.clear();
   }
   return {
@@ -377,6 +461,7 @@ export function createDshAdapter(ctx, options = {}) {
     stop,
     dispatchStage,
     syncProject,
+    restoreProjects,
     dispose,
   };
 }
