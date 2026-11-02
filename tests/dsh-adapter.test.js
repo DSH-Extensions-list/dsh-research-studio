@@ -409,7 +409,7 @@ test("held/unresolved project leases survive adapter disposal and reconcile befo
   assert.equal(leases.size, 0);
 });
 
-test("plugin reconciles saved held owners before publishing its Research service and keeps them through unload", async (t) => {
+test("plugin gates public operations until saved owners reconcile and keeps their lease through unload", async (t) => {
   const fs = await import("node:fs/promises");
   const os = await import("node:os");
   const path = await import("node:path");
@@ -451,10 +451,19 @@ test("plugin reconciles saved held owners before publishing its Research service
   const expectedRun = (await seed.load(project.id)).activeRunId;
   await seed.dispose();
   let cleanup,
-    published = false;
+    published = false,
+    publicService,
+    applying,
+    reserving,
+    releaseReservation,
+    reconcile;
+  const reservationStarted = new Promise((resolve) => (reserving = resolve));
+  let hold = new Promise((resolve) => (releaseReservation = resolve));
   const bridge = {
     version: 1,
     reserveRun: async ({ agent, projectId, runId }) => {
+      reserving();
+      await hold;
       leases.set(agent.id, { projectId, runId });
     },
     releaseRun: async (id, run, projectId) => {
@@ -473,9 +482,9 @@ test("plugin reconciles saved held owners before publishing its Research service
     agents: { get: () => owner },
     conductorResearch: bridge,
     logger: { warn: () => {} },
-    provide: (name) => {
+    provide: (name, value) => {
       if (name === "researchStudio") {
-        assert.equal(leases.get(owner.id).runId, expectedRun);
+        publicService = value.service;
         published = true;
       }
     },
@@ -483,17 +492,56 @@ test("plugin reconciles saved held owners before publishing its Research service
       cleanup = fn();
     },
     inject: (names, fn) => {
-      if (names.length === 1 && names[0] === "conductorResearch")
+      if (names.length === 1 && names[0] === "conductorResearch") {
+        reconcile = fn;
         return fn(ctx);
+      }
     },
   };
   try {
-    await Research.apply(ctx, { projectsDir: "research" });
+    applying = Research.apply(ctx, { projectsDir: "research" });
+    await reservationStarted;
     assert.equal(published, true);
+    let listed = false;
+    const listing = publicService.list().then((value) => {
+      listed = true;
+      return value;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(listed, false);
+    releaseReservation();
+    await applying;
+    await listing;
+    assert.equal(leases.get(owner.id).runId, expectedRun);
     assert.equal(leases.get(owner.id).projectId, project.id);
-    await cleanup();
-    assert.equal(leases.get(owner.id).projectId, project.id);
+    const reloadStarted = new Promise((resolve) => (reserving = resolve));
+    hold = new Promise((resolve) => (releaseReservation = resolve));
+    const reloading = reconcile(ctx);
+    reloading.catch(() => {});
+    await reloadStarted;
+    let finished = false;
+    const gated = publicService.list().finally(() => {
+      finished = true;
+    });
+    gated.catch(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      finished,
+      false,
+      "reload reconciliation must gate public operations",
+    );
+    await publicService.dispose();
+    await assert.rejects(gated, /abort|disposed/i);
+    releaseReservation();
+    await reloading.catch(() => {});
+    assert.equal(
+      leases.get(owner.id).projectId,
+      project.id,
+      "teardown must preserve the existing held lease",
+    );
   } finally {
+    releaseReservation();
+    if (applying) await applying.catch(() => {});
     if (cleanup) await cleanup();
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -529,4 +577,49 @@ test("startup resolves a cold terminal owner before releasing its saved native l
   ]);
   assert.equal(released, true);
   await adapter.dispose();
+});
+
+test("adapter teardown stops waiting for an uncancellable owner lookup and ignores late completion", async () => {
+  let began,
+    finish,
+    stopped = false,
+    reservations = 0;
+  const started = new Promise((r) => (began = r));
+  const owner = {
+    id: "pending-owner",
+    session: { id: "pending-owner", header: {} },
+  };
+  const adapter = createDshAdapter({
+    agents: { get: () => undefined },
+    sessionController: {
+      resolveAgent: async () => {
+        began();
+        return new Promise((r) => (finish = r));
+      },
+    },
+    conductorResearch: {
+      version: 1,
+      reserveRun: async () => {
+        reservations++;
+      },
+    },
+  });
+  const restoring = adapter.restoreProjects([
+    { id: "p", sessionId: owner.id, activeRunId: "r", status: "paused" },
+  ]);
+  restoring.catch(() => {});
+  await started;
+  const stopping = adapter.dispose().then(() => {
+    stopped = true;
+  });
+  try {
+    await new Promise((r) => setImmediate(r));
+    assert.equal(stopped, true);
+    await assert.rejects(restoring, /abort|disposed/i);
+  } finally {
+    finish({ agent: owner });
+    await stopping;
+    await restoring.catch(() => {});
+  }
+  assert.equal(reservations, 0);
 });

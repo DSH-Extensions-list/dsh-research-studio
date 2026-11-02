@@ -186,3 +186,111 @@ test("mounted Research host declares native agent access for stage dispatch", as
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("cold cancelled owner composes native Research tools while public operations wait for startup recovery", async () => {
+  const { createResearchService } = await import("../src/service.js");
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "research-native-recovery-"),
+  );
+  const root = path.join(dir, "state");
+  const ownerId = SessionId("cold-research-recovery");
+  const seed = await createResearchService({
+    root,
+    dispatch: async () => ({}),
+  });
+  let project = await seed.create({
+    title: "saved cancelled",
+    question: "recover owner without cycle",
+    cwd: dir,
+    sessionId: ownerId,
+    policy: { maxExecutionRetries: 0 },
+  });
+  await seed.command(project.id, {
+    action: "start",
+    expectedRevision: project.revision,
+    idempotencyKey: "seed-start",
+  });
+  while ((project = await seed.load(project.id)).status !== "execution_error")
+    await new Promise((r) => setTimeout(r, 5));
+  await seed.command(project.id, {
+    action: "cancel",
+    expectedRevision: project.revision,
+    idempotencyKey: "seed-cancel",
+  });
+  await seed.dispose();
+  const ctx = new Context();
+  let composed, releaseStarted, releaseGate;
+  const composition = new Promise((r) => (composed = r)),
+    releasing = new Promise((r) => (releaseStarted = r)),
+    hold = new Promise((r) => (releaseGate = r));
+  let mounting, owner;
+  try {
+    await mountAgentLoopTestDependencies(ctx, {
+      tools: { mode: "native" },
+      workingDirectory: true,
+    });
+    const harness = await mountAgentLoopTestHarness(ctx);
+    ctx.provide("sessionController", {
+      resolveAgent: async (id) => {
+        assert.equal(id, ownerId);
+        composed();
+        await ctx.plugin(AgentPlugin);
+        owner = await harness.create(ownerId, {
+          provider: "fixture",
+          model: "unused",
+        });
+        return { agent: owner };
+      },
+    });
+    ctx.provide("conductorResearch", {
+      version: 1,
+      reserveRun: async () => {},
+      releaseRun: async () => {
+        releaseStarted();
+        await hold;
+      },
+    });
+    mounting = Promise.resolve(ctx.plugin(Research, { projectsDir: root }));
+    mounting.catch(() => {});
+    await composition;
+    const studio = ctx.get("researchStudio");
+    assert.ok(
+      studio,
+      "native composition must see the gated service handle before recovery finishes",
+    );
+    let listed = false;
+    const listing = studio.service.list().then((value) => {
+      listed = true;
+      return value;
+    });
+    await releasing;
+    await new Promise((r) => setImmediate(r));
+    assert.equal(
+      listed,
+      false,
+      "public list must not bypass pending owner recovery",
+    );
+    releaseGate();
+    await mounting;
+    const projects = await listing;
+    assert.equal(projects[0].status, "cancelled");
+    const status = ctx.tools.get("research_status", owner);
+    assert.ok(status, "actual Research tools must be composed");
+    const result = await status.execute(
+      {},
+      { agent: owner, signal: new AbortController().signal },
+    );
+    assert.equal(result.result.id, project.id);
+  } finally {
+    releaseGate();
+    // Let the pre-fix dependency cycle unwind after the intended failed assertion.
+    if (mounting && !ctx.get("researchStudio"))
+      ctx.provide("researchStudio", {
+        version: 1,
+        service: { list: async () => [] },
+      });
+    if (mounting) await Promise.resolve(mounting).catch(() => {});
+    await ctx.fiber.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

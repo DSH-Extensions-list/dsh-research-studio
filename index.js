@@ -13,7 +13,7 @@ export const Config = z.object({
   reviewerProvider: z.string().default(""),
   reviewerModel: z.string().default(""),
 });
-export async function apply(ctx, config = {}) {
+export function apply(ctx, config = {}) {
   const defaultCwd =
     ctx.get("workingDirectory")?.defaultDirectory ?? process.cwd();
   const root = path.resolve(defaultCwd, config.projectsDir ?? "research/");
@@ -42,34 +42,85 @@ export async function apply(ctx, config = {}) {
         }
       : {}),
   });
-  const service = await createResearchService({
-    root,
-    dispatch: (request) => adapter.dispatchStage(request),
-    onChange: (project) => {
-      void adapter
-        .syncProject(project)
-        .catch((error) =>
-          ctx.logger?.warn?.(`Research owner reservation: ${error.message}`),
-        );
-    },
+  let rawService,
+    disposed = false,
+    shutdown;
+  let finishRecovery, failRecovery;
+  let ready = new Promise((resolve, reject) => {
+    finishRecovery = resolve;
+    failRecovery = reject;
   });
-  try {
-    if (ctx.get("conductorResearch"))
-      await adapter.restoreProjects(await service.list());
-  } catch (error) {
-    await service.dispose();
-    await adapter.dispose();
-    throw error;
-  }
-  // Conductor may be reloaded while the project store stays mounted. Durable
-  // native owner records guard generic admission even during this restoration.
-  ctx.inject(["conductorResearch"], async () => {
-    await adapter.restoreProjects(await service.list());
-  });
+  ready.catch(() => {});
+  const service = {};
+  for (const operation of ["list", "create", "load", "command", "readArtifact"])
+    service[operation] = async (...args) => {
+      if (disposed) throw new Error("Research service is disposed");
+      // A Conductor reload can install a newer recovery epoch while callers wait.
+      for (;;) {
+        const epoch = ready;
+        await epoch;
+        if (epoch === ready) break;
+      }
+      if (disposed) throw new Error("Research service is disposed");
+      return rawService[operation](...args);
+    };
+  const dispose = () =>
+    (shutdown ??= (async () => {
+      disposed = true;
+      failRecovery(new Error("Research service disposed during recovery"));
+      await rawService?.dispose();
+      await adapter.dispose();
+    })());
+  service.dispose = dispose;
+  // Native Research agent composition needs this handle to register its tools.
+  // The handle is available internally, but operations cannot pass recovery.
   ctx.provide("researchStudio", { version: 1, service, adapter, root });
-  ctx.effect(() => async () => {
-    await service.dispose();
-    await adapter.dispose();
+  ctx.effect(() => dispose);
+  // Cordis publishes provided services only after this fiber activates. Recovery
+  // must therefore run behind the public gate, not keep apply() awaiting itself.
+  const startup = (async () => {
+    try {
+      rawService = await createResearchService({
+        root,
+        dispatch: (request) => adapter.dispatchStage(request),
+        onChange: (project) => {
+          void adapter
+            .syncProject(project)
+            .catch((error) =>
+              ctx.logger?.warn?.(
+                `Research owner reservation: ${error.message}`,
+              ),
+            );
+        },
+      });
+      if (disposed) {
+        await rawService.dispose();
+        throw new Error("Research service disposed during startup");
+      }
+      if (ctx.get("conductorResearch"))
+        await adapter.restoreProjects(await rawService.list());
+      finishRecovery();
+    } catch (error) {
+      failRecovery(error);
+      await dispose();
+      throw error;
+    }
+  })();
+  startup.catch((error) =>
+    ctx.logger?.warn?.(`Research startup recovery: ${error.message}`),
+  );
+  // Re-provisioning Conductor gates new public operations until reconciliation.
+  // Native durable lease records still guard generic owner admission immediately.
+  ctx.inject(["conductorResearch"], () => {
+    const epoch = ready
+      .catch(() => {})
+      .then(async () => {
+        if (disposed) throw new Error("Research service is disposed");
+        await adapter.restoreProjects(await rawService.list());
+      });
+    ready = epoch;
+    epoch.catch(() => {});
+    return epoch;
   });
   ctx.inject(["webServer", "connection"], (scope) => {
     registerRoutes(scope, {

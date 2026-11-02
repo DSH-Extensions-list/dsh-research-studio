@@ -300,10 +300,36 @@ export function createDshAdapter(ctx, options = {}) {
   function researchBridge() {
     return ctx.get?.("conductorResearch") ?? ctx.conductorResearch;
   }
-  async function ownerAgent(sessionId) {
+  async function waitForOwnership(work, requestSignal) {
+    const signal = requestSignal
+      ? AbortSignal.any([lifetime.signal, requestSignal])
+      : lifetime.signal;
+    signal.throwIfAborted();
+    let abort;
+    const cancelled = new Promise((_, reject) => {
+      abort = () =>
+        reject(signal.reason ?? new Error("Research adapter disposed"));
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    // These lookups/lease writes cannot launch computation. Stop awaiting them
+    // on unload; any late completion must not continue into stage admission.
+    try {
+      return await Promise.race([work, cancelled]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  async function ownerAgent(sessionId, requestSignal) {
+    (requestSignal
+      ? AbortSignal.any([lifetime.signal, requestSignal])
+      : lifetime.signal
+    ).throwIfAborted();
     let agent = ctx.agents?.get(sessionId);
     if (!agent) {
-      const resumed = await controller().resolveAgent(sessionId);
+      const resumed = await waitForOwnership(
+        controller().resolveAgent(sessionId),
+        requestSignal,
+      );
       if (resumed.error)
         throw new Error(
           resumed.error.message ?? "Could not resume the saved Research owner",
@@ -340,7 +366,9 @@ export function createDshAdapter(ctx, options = {}) {
         if (cleanTerminal) {
           if (bridge?.version === 1) {
             await ownerAgent(owner);
-            await bridge.releaseRun?.(owner, project.activeRunId, project.id);
+            await waitForOwnership(
+              bridge.releaseRun?.(owner, project.activeRunId, project.id),
+            );
           }
           const saved = researchRuns.get(owner);
           if (
@@ -354,11 +382,13 @@ export function createDshAdapter(ctx, options = {}) {
               "Conductor Research bridge v1 with owner reservation support is required",
             );
           const agent = await ownerAgent(owner);
-          await bridge.reserveRun({
-            agent,
-            projectId: project.id,
-            runId: project.activeRunId,
-          });
+          await waitForOwnership(
+            bridge.reserveRun({
+              agent,
+              projectId: project.id,
+              runId: project.activeRunId,
+            }),
+          );
           researchRuns.set(owner, {
             projectId: project.id,
             runId: project.activeRunId,
@@ -388,20 +418,7 @@ export function createDshAdapter(ctx, options = {}) {
       throw new Error(
         "Conductor Research bridge v1 is unavailable. Install the companion Conductor build; no direct-provider fallback is used.",
       );
-    let agent = ctx.agents?.get(request.sessionId);
-    if (!agent) {
-      const resumed = await controller().resolveAgent(request.sessionId);
-      if (resumed.error)
-        throw new Error(
-          resumed.error.message ??
-            "Could not resume the saved Research session",
-        );
-      agent = resumed.agent;
-    }
-    if (!agent)
-      throw new Error(
-        "Open the project Research conversation before starting a stage",
-      );
+    const agent = await ownerAgent(request.sessionId, request.signal);
     const snapshot = JSON.stringify({
       ...(request.snapshot ?? {}),
       idempotency: undefined,
