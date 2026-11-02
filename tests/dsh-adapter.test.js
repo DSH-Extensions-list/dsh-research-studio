@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDshAdapter, foldSessionEvent } from '../src/dsh-adapter.js';
+
+test('native session creation and prompt admission retain project/run binding and request identity', async () => {
+  const calls=[];
+  const ctx={sessionController:{create:async r=>{calls.push(r);return {sessionId:'native-1',agentPreset:r.agentPreset}},prompt:async r=>{calls.push(r);return {accepted:true}},cancel:r=>{calls.push(r);return {accepted:true}}}};
+  const adapter=createDshAdapter(ctx);
+  assert.equal(await adapter.createSession({cwd:'/tmp/study',title:'Study'}),'native-1');
+  const project={id:'p1',sessionId:'native-1',activeRunId:'run1',revision:3};
+  await adapter.chat(project,{text:'Why rejected?',requestId:'req-1',stage:'subset'});
+  assert.equal(calls[0].agentPreset,'research');
+  assert.equal(calls[1].sessionId,'native-1');assert.equal(calls[1].requestId,'req-1');
+  assert.match(calls[1].content[0].text,/p1/);assert.match(calls[1].content[0].text,/run1/);
+  await adapter.stop(project);assert.equal(calls[2].sessionId,'native-1');
+  await adapter.dispose();
+});
+
+test('native stream folding keeps user text, assistant output, tool reads and replaces live output once committed',()=>{
+ const s={messages:[],blocks:{},running:false,tools:[],streamingText:'',streamRevision:0};
+ foldSessionEvent(s,{type:'event',event:{type:'user/message',seq:1,data:{id:'u',content:[{type:'text',text:'question'}]}}});
+ foldSessionEvent(s,{type:'assistant-stream',frame:{type:'start',attemptId:'a',revision:1}});
+ foldSessionEvent(s,{type:'assistant-stream',frame:{type:'chunk',attemptId:'a',revision:2,index:0,chunk:{type:'text-delta',index:0,text:'answer'}}});
+ assert.equal(s.streamingText,'answer');
+ foldSessionEvent(s,{type:'event',event:{type:'assistant/message',seq:2,data:{message:{id:'m',content:[{type:'text',text:'answer'},{type:'tool-call',name:'research_source',arguments:'{}'}]}}}});
+ foldSessionEvent(s,{type:'assistant-stream',frame:{type:'end',attemptId:'a',revision:3}});
+ assert.equal(s.messages.length,2);assert.equal(s.messages[1].text,'answer');assert.equal(s.streamingText,'');
+ assert.equal(s.tools.at(-1).name,'research_source');
+});
+
+test('stage execution refuses missing Conductor bridge rather than making direct requests',async()=>{
+ const adapter=createDshAdapter({});
+ await assert.rejects(adapter.dispatchStage({sessionId:'s1',stage:'limitations'}),/Conductor.*bridge/);
+ await adapter.dispose();
+});
+
+test('stage dispatch preserves model provenance returned by shared bridge',async()=>{
+ const parent={id:'s1'};const calls=[];
+ const adapter=createDshAdapter({agents:{get:()=>parent},conductorResearch:{version:1,runStage:async r=>{calls.push(r);return {packet:{verdict:'Good'},model:{assigned:{provider:'bharatcode',model:'deepseek-v4.1-flash',reasoningEffort:'max'},observed:{provider:'bharatcode',model:'deepseek-v4.1-flash',reasoningEffort:'max'}}}}}});
+ const result=await adapter.dispatchStage({sessionId:'s1',stage:'subset',prompt:'Execute',snapshot:{cwd:'/tmp/study'},signal:new AbortController().signal});
+ assert.equal(calls[0].agent,parent);assert.equal(result.model.observed.reasoningEffort,'max');
+ await adapter.dispose();
+});
