@@ -9,6 +9,16 @@ window.__ModuleLoader__.load({
       globalThis.crypto?.randomUUID?.() ||
       `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const asArray = (value) => (Array.isArray(value) ? value : []);
+    const evidenceFiles = (project) => [
+      ...new Map(
+        [...asArray(project?.fileVersions), ...asArray(project?.files)].map(
+          (file) => [
+            `${file.path}:${file.sha256 || ""}:${file.runId || ""}`,
+            file,
+          ],
+        ),
+      ).values(),
+    ];
     const label = (value) => String(value ?? "").replaceAll("_", " ");
     async function api(operation, data = {}) {
       const response = await fetch("/research-studio/api", {
@@ -120,7 +130,9 @@ window.__ModuleLoader__.load({
         [chatWidth, setChatWidth] = useState(390);
       const [title, setTitle] = useState(""),
         [question, setQuestion] = useState(""),
-        [cwd, setCwd] = useState("");
+        [cwd, setCwd] = useState(""),
+        [isolation, setIsolation] = useState("supervised"),
+        [timeoutSeconds, setTimeoutSeconds] = useState(60);
       const selection = useRef(""),
         selectionEpoch = useRef(0),
         previewEpoch = useRef(0),
@@ -163,8 +175,11 @@ window.__ModuleLoader__.load({
             if (selection.current !== projectId) return;
             setProject(p);
             setRunId(p.activeRunId || p.runs?.at(-1)?.id || "");
-            if (switchSession && p.sessionId)
+            if (switchSession && p.sessionId) {
               ctx.uiWorkspace?.openSession?.(p.sessionId);
+              if (selection.current === p.id)
+                ctx.layout?.selectPanel?.("research-studio");
+            }
           })
           .catch(showError);
       }
@@ -177,6 +192,7 @@ window.__ModuleLoader__.load({
           });
         return () => {
           live = false;
+          selection.current = "";
         };
       }, []);
       useEffect(() => {
@@ -338,6 +354,10 @@ window.__ModuleLoader__.load({
             question,
             cwd,
             idempotencyKey: createKey.current,
+            policy: {
+              isolation,
+              experimentTimeoutMs: Number(timeoutSeconds) * 1000,
+            },
             ...(session.current?.id ? { sessionId: session.current.id } : {}),
           });
           createKey.current = id();
@@ -493,6 +513,55 @@ window.__ModuleLoader__.load({
                 required: true,
                 onChange: (e) => {
                   set(e.target.value);
+                  createKey.current = id();
+                },
+              }),
+            ),
+          ),
+          h(
+            "details",
+            null,
+            h("summary", null, "Execution policy"),
+            h(
+              "p",
+              null,
+              "Choose the experiment boundary and per-process time limit before creating the project. Paper loop bounds remain finite. Supervised execution cannot receive full isolated integrity status.",
+            ),
+            h(
+              "label",
+              null,
+              "Isolation",
+              h(
+                "select",
+                {
+                  "aria-label": "Experiment isolation",
+                  value: isolation,
+                  onChange: (e) => {
+                    setIsolation(e.target.value);
+                    createKey.current = id();
+                  },
+                },
+                h("option", { value: "supervised" }, "Supervised — unconfined"),
+                h(
+                  "option",
+                  { value: "bwrap" },
+                  "bwrap — isolated, Linux required",
+                ),
+              ),
+            ),
+            h(
+              "label",
+              null,
+              "Experiment timeout (seconds)",
+              h("input", {
+                type: "number",
+                min: 1,
+                max: 86400,
+                step: 1,
+                required: true,
+                value: timeoutSeconds,
+                onChange: (e) => {
+                  setTimeoutSeconds(e.target.value);
                   createKey.current = id();
                 },
               }),
@@ -1022,11 +1091,7 @@ window.__ModuleLoader__.load({
               filtered(project.reviews),
               "No manuscript reviews have been recorded yet.",
             ),
-            ...filtered(
-              project.fileVersions?.length
-                ? project.fileVersions
-                : project.files,
-            )
+            ...filtered(evidenceFiles(project))
               .filter((f) => f.path?.startsWith("manuscript/"))
               .map((f) => openButton(f.path, f.sha256)),
           );
@@ -1234,11 +1299,7 @@ window.__ModuleLoader__.load({
                 null,
                 h("div", { className: "rs-rail-title" }, "Evidence"),
                 ...Object.entries(
-                  filtered(
-                    project.fileVersions?.length
-                      ? project.fileVersions
-                      : project.files,
-                  ).reduce((groups, f) => {
+                  filtered(evidenceFiles(project)).reduce((groups, f) => {
                     const group =
                       f.stage || f.kind || f.path?.split("/")[0] || "Other";
                     (groups[group] ||= []).push(f);
@@ -1417,15 +1478,32 @@ window.__ModuleLoader__.load({
           ctx.slots.register({ name: "main", key: "research-studio" }, Studio),
         );
         const subscribe = () => {
-          let previous = null;
+          let previous = null,
+            live = true,
+            generation = 0;
           const check = () => {
             const current = currentResearch(ctx)?.id || null;
-            if (current && current !== previous)
-              ctx.layout?.selectPanel?.("research-studio");
+            if (current === previous) return;
             previous = current;
+            const captured = ++generation;
+            if (current)
+              queueMicrotask(() => {
+                if (
+                  live &&
+                  captured === generation &&
+                  currentResearch(ctx)?.id === current
+                )
+                  ctx.layout?.selectPanel?.("research-studio");
+              });
           };
           check();
-          return ctx.sessions?.list?.subscribe?.(check) || (() => {});
+          const unsubscribe =
+            ctx.sessions?.list?.subscribe?.(check) || (() => {});
+          return () => {
+            live = false;
+            generation++;
+            unsubscribe();
+          };
         };
         if (ctx.effect) ctx.effect(subscribe);
         else subscribe();

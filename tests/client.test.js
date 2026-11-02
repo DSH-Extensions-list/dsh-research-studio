@@ -39,7 +39,11 @@ test("native factory renders project evidence and persistent chat without execut
       { id: "r2", status: "paused", attempts: [], stage: "review" },
     ],
     activeRunId: "r",
-    files: [{ path: "sources/paper draft.txt", stage: "protocol" }],
+    files: [
+      { path: "sources/paper draft.txt", stage: "protocol" },
+      { path: "experiments/e/receipt.json", kind: "experiment", runId: "r" },
+    ],
+    fileVersions: [{ path: "sources/paper draft.txt", stage: "protocol" }],
     sources: [],
     ideas: [],
     experiments: [],
@@ -115,6 +119,12 @@ test("native factory renders project evidence and persistent chat without execut
     await new Promise((r) => setTimeout(r, 20));
   });
   assert.match(document.body.textContent, /Study/);
+  assert.ok(
+    [...document.querySelectorAll(".rs-file")].some((b) =>
+      b.textContent.includes("experiments/e/receipt.json"),
+    ),
+    "registered experiment evidence remains reachable",
+  );
   assert.match(document.body.textContent, /Evidence/);
   assert.match(document.body.textContent, /My question/);
   assert.doesNotMatch(document.body.textContent, /Research context/);
@@ -234,7 +244,7 @@ test("native factory renders project evidence and persistent chat without execut
   assert.equal(imported.command.expectedRevision, 1);
 });
 
-test("Research preset selection opens once per session edge and disposal unsubscribes", () => {
+test("Research preset selection opens once after native reveal and disposal cancels pending selection", async () => {
   const dom = new JSDOM("", { url: "http://localhost/" });
   globalThis.window = dom.window;
   let factory;
@@ -292,8 +302,13 @@ test("Research preset selection opens once per session edge and disposal unsubsc
     },
   };
   change();
+  panels.push(null);
+  await Promise.resolve();
+  assert.equal(panels.at(-1), "research-studio");
+  panels.length = 0;
   change();
-  assert.deepEqual(panels, ["research-studio"]);
+  await Promise.resolve();
+  assert.deepEqual(panels, []);
   snapshot = {
     byId: {
       s: {
@@ -314,8 +329,118 @@ test("Research preset selection opens once per session edge and disposal unsubsc
     },
   };
   change();
-  assert.deepEqual(panels, ["research-studio", "research-studio"]);
+  await Promise.resolve();
+  assert.deepEqual(panels, ["research-studio"]);
+  snapshot = {
+    byId: {
+      other: {
+        id: "other",
+        retainedBy: { mainView: 1 },
+        projectionValues: { agentPreset: "research" },
+      },
+    },
+  };
+  change();
   effectCleanup();
+  await Promise.resolve();
+  assert.deepEqual(panels, ["research-studio"]);
   assert.equal(disposed, true);
   dom.window.close();
+});
+
+test("explicit project selection reopens workbench after same-session and changed-session navigation", async (t) => {
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  let factory, main;
+  const effects = [],
+    listeners = new Set(),
+    panels = [];
+  let current = "s1";
+  const projects = ["1", "2"].map((n) => ({
+    id: "p" + n,
+    sessionId: "s" + n,
+    title: "Project " + n,
+    question: "Why?",
+    revision: 1,
+    status: "ready",
+    files: [],
+    runs: [],
+  }));
+  globalThis.fetch = async (_url, options) => {
+    const b = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        ok: true,
+        value:
+          b.operation === "list"
+            ? { projects, defaultCwd: "/tmp" }
+            : b.operation === "load"
+              ? projects.find((p) => p.id === b.projectId)
+              : { messages: [], tools: [] },
+      }),
+    };
+  };
+  dom.window.__ModuleLoader__ = { load: (x) => (factory = x.factory) };
+  vm.runInThisContext(
+    fs.readFileSync(new URL("../client.js", import.meta.url), "utf8"),
+  );
+  const ctx = {
+    slots: {
+      inject: (_n, fn) => fn(),
+      register: (s, c) => {
+        if (s.name === "main") main = c;
+      },
+    },
+    layout: { selectPanel: (p) => panels.push(p) },
+    sessions: {
+      list: {
+        getSnapshot: () => ({
+          byId: {
+            [current]: {
+              id: current,
+              retainedBy: { mainView: 1 },
+              projectionValues: { agentPreset: "research" },
+            },
+          },
+        }),
+        subscribe: (fn) => {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+      },
+    },
+    effect: (fn) => effects.push(fn()),
+    uiWorkspace: {
+      openSession: (s) => {
+        current = s;
+        for (const fn of listeners) fn();
+        panels.push(null);
+      },
+    },
+  };
+  factory((x) => (x === "react" ? React : null)).apply(ctx);
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    effects.forEach((fn) => fn?.());
+    dom.window.close();
+  });
+  await act(async () => {
+    root.render(React.createElement(main));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  for (const target of ["p1", "p2"]) {
+    panels.length = 0;
+    await act(async () => {
+      const select = document.querySelector('[aria-label="Project"]');
+      select.value = target;
+      Simulate.change(select);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(panels.at(-1), "research-studio");
+    assert.equal(current, projects.find((p) => p.id === target).sessionId);
+  }
 });
