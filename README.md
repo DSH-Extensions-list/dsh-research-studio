@@ -13,3 +13,23 @@ Start run presents the configured policy and isolation before starting. Pause wa
 The workbench reports recorded status and evidence; it does not establish research quality or claim an audit passed without the service's evidence. Browser display and actual provider/runner behavior still depend on the installed host and its configured capabilities.
 
 Import accepts a relative path to an existing text or PDF file under the project's working directory. Research Studio records a copy as evidence; PDF text extraction is reported separately and may be unavailable. The overview shows the latest recorded route and usage where the native provider supplied them, along with bounded counters and elapsed time. Usage may cover only some calls.
+
+## Installation and runtime
+
+This Linux build targets Node22.19+ and DSH0.2.1-rc.2 (`>=0.2.1-rc.2 <0.2.2`). Install the companion `dsh-conductor`0.4.1 package and then `dsh-research-studio`0.1.0 through DSH's extension/plugin manager, using the supplied local tarballs. Conductor's Research bridgev1 is required for execution; the extension does not fall back to a direct provider or create a second worker pool. Install or replace Conductor only when its affected sessions and children are idle. Preserve the previous profile and package for rollback.
+
+The bundle adds a Research preset and sidebar entry. Existing modes and saved Conductor settings remain in place. Default worker/reviewer overrides are blank, so stages reuse Conductor's saved role routes and policies, including DeepSeek Flash maximum reasoning and the existing exclusions. Native DSH routes carry structured stage packets; the official Muse CLI remains available for ordinary Conductor graphs but is not a Research packet transport in this version.
+
+The root plugin configuration accepts `projectsDir` (default `research/`, resolved relative to the host working directory), and optional paired `workerProvider`/`workerModel` or `reviewerProvider`/`reviewerModel` overrides. Configure both values in a pair or leave both blank. Every project also records its authorized experiment working directory and finite run policy. A project is bound to one native Research session. Local papers and existing evidence import from that working directory; missing prerequisites remain visible rather than creating a fictitious completed history.
+
+Start launches the saved finite policy. Default supervised execution is explicitly unconfined. The explicit `bwrap` project policy provides the qualified Linux frozen-input, no-network execution profile; unavailable confinement is an execution error, never a silent downgrade. Failed/interrupted cells require explicit recovery, and unresolved process ownership blocks admission. Ordinary questions and source navigation do not start experiments.
+
+## Scientific scope
+
+The implementation follows ScientistTwo's limitation/novelty, baseline/subset/full, evolution, ablation, draft/review/rebuttal, meta-review and integrity sequence. Eight seeds and initial two-seed round mapping are documented adaptation choices. Changed methods receive a fresh bounded downstream review cycle. Reviews and novelty judgments remain model assessments, and actual code execution receipts are required for scientific comparisons. Four current audit passes are required for integrity-passed exports.
+
+See [fidelity and acceptance](docs/acceptance.md), [domain contract](docs/domain-contract.md), and [verification](VERIFICATION.md) for the exact bounds, recovery semantics and qualification limits. The official PolarisGo public demonstration informed the interaction design; full private-product equivalence and equal research quality are not claimed.
+
+## Development
+
+Run `npm run check` for syntax plus the domain, process, native adapter, API, export and actual-factory DOM regressions. The native DSH development packages and React/jsdom dev dependencies must be available. Pack with the normal package manager after checks. The separate Conductor source requires its own TypeScript, test and build checks. No test needs a paid model by default; any live-provider qualification is recorded separately.
