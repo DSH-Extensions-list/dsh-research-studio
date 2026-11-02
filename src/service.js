@@ -1362,11 +1362,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             )) {
               const copyPath = `exports/${exportId}/files/${f.path}`;
               const bytes = await fs.readFile(await safePath(dir, f.path));
-              const destination = await safePath(dir, copyPath, {
-                allowMissing: true,
-              });
-              await fs.mkdir(path.dirname(destination), { recursive: true });
-              await fs.writeFile(destination, bytes, { mode: 0o600 });
+              await artifact(p, copyPath, bytes, "export", true);
               files.push({
                 path: f.path,
                 bundlePath: copyPath,

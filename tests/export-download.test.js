@@ -125,6 +125,8 @@ test("actual experiment receipt and source hash survive a versioned ZIP export",
   await command("export");
   const e = p.exports.at(-1);
   await command("record", { path: "notes/source.txt", content: "new source" });
+  const receipt = p.files.find((f) => f.path.endsWith("/receipt.json"));
+  await fs.rm(path.join(root, "research", p.id, receipt.path));
   const archive = await buildExportArchive(service, p.id, e.id);
   const zip = path.join(root, "actual.zip");
   await fs.writeFile(zip, archive.bytes);

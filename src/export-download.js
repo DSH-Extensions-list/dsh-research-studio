@@ -36,7 +36,13 @@ export async function buildExportArchive(
       throw new Error(
         "ZIP download exceeds the 100 MiB download limit; the complete export remains in local storage",
       );
-    const artifact = await service.readArtifact(projectId, file.path, {
+    const frozenPath = file.bundlePath ?? file.path;
+    if (
+      file.bundlePath &&
+      file.bundlePath !== `exports/${exportId}/files/${file.path}`
+    )
+      throw new Error("Invalid frozen export path");
+    const artifact = await service.readArtifact(projectId, frozenPath, {
       hash: file.sha256,
       encoding: "base64",
     });
