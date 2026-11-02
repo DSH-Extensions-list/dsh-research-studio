@@ -142,6 +142,9 @@ export function createApiHandler({
             runId: body.runId,
             stage: body.stage,
             artifact: body.artifact,
+            artifactHash: body.artifactHash,
+            artifactRevision: body.artifactRevision,
+            artifactLine: body.artifactLine,
             clientTimeZone: body.clientTimeZone,
           });
         if (body.operation === "messages")

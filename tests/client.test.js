@@ -85,6 +85,8 @@ test("native factory renders project evidence and persistent chat without execut
                   ? {
                       path: body.path,
                       content: "Source text",
+                      hash: "historical-hash",
+                      revision: 7,
                       mime: "text/plain",
                     }
                   : {},
@@ -184,6 +186,9 @@ test("native factory renders project evidence and persistent chat without execut
   assert.equal(chat.runId, "r2");
   assert.equal(chat.stage, "review");
   assert.equal(chat.artifact, "sources/paper draft.txt");
+  assert.equal(chat.artifactHash, "historical-hash");
+  assert.equal(chat.artifactRevision, 7);
+  assert.equal(chat.artifactLine, "L2");
   assert.ok(!requests.some((x) => x.operation === "command"));
   project.status = "execution_error";
   project.activeRunId = "r2";

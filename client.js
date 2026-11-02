@@ -383,6 +383,9 @@ window.__ModuleLoader__.load({
             runId: runId || undefined,
             stage: run?.stage || project.stage,
             artifact: preview?.path || undefined,
+            artifactHash: preview?.hash || undefined,
+            artifactRevision: preview?.revision,
+            artifactLine: preview?.line,
             clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           });
           if (selection.current === project.id) {
