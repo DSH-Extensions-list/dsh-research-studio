@@ -1783,3 +1783,33 @@ test("explicit cancel terminates a recoverable execution error without resuming 
   assert.equal(cancelled.runs.at(-1).attempts.length, attempts);
   assert.equal(cancelled.pendingExperiment, null);
 });
+
+test("invalid scientific packets retain the native child route and usage in failed attempt history", async (t) => {
+  const model = {
+    assigned: { provider: "fixture", model: "worker", reasoningEffort: "max" },
+    observed: { provider: "fixture", model: "worker", reasoningEffort: "max" },
+  };
+  const usage = {
+    inputTokens: 11,
+    outputTokens: 3,
+    totalTokens: 14,
+    complete: true,
+  };
+  const f = await fixture(t, async () => ({
+    model,
+    usage,
+    childId: "native-invalid-packet",
+  }));
+  await f.command("start");
+  const p = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error",
+  );
+  const attempt = p.runs.at(-1).attempts.at(-1);
+  assert.deepEqual(attempt.model, model);
+  assert.deepEqual(attempt.usage, usage);
+  assert.equal(attempt.childId, "native-invalid-packet");
+  assert.equal(attempt.status, "execution_error");
+  assert.equal(p.experiments.length, 0);
+});

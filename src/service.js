@@ -430,7 +430,38 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       result = Promise.resolve(dispatch(request));
       result.catch(() => {});
     });
-    return result;
+    const packet = await result;
+    // The worker's route/usage is factual transport evidence even when later
+    // scientific packet validation rejects its answer. Do not lose that trace.
+    if (packet && (packet.model || packet.childId || packet.usage)) {
+      await mutate(
+        request.projectId,
+        (current) => {
+          if (current.activeRunId !== request.runId) return;
+          const attempt = activeRun(current)
+            .attempts.filter((a) => a.stage === request.stage)
+            .at(-1);
+          if (!attempt) return;
+          const provenance = {
+            phase: request.phase ?? "stage",
+            role: request.role ?? null,
+            status: "returned",
+            at: stamp(),
+            model: packet.model ?? { assigned: null, observed: null },
+            childId: packet.childId ?? null,
+            usage: packet.usage ?? null,
+          };
+          attempt.dispatches ??= [];
+          attempt.dispatches.push(provenance);
+          attempt.model = provenance.model;
+          attempt.childId = provenance.childId;
+          attempt.usage = provenance.usage;
+        },
+        "stage_dispatch_returned",
+        { stage: request.stage, phase: request.phase ?? "stage" },
+      );
+    }
+    return packet;
   }
   async function failMatrixCell(id, matrix, error) {
     await mutate(
