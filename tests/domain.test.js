@@ -1765,3 +1765,21 @@ test("authorized failed-cell correction preserves successful matrix work and rep
     assert.equal(done.runs[0].resumeRequests.at(-1).retryFailed, true);
   }
 });
+
+test("explicit cancel terminates a recoverable execution error without resuming scientific work", async (t) => {
+  const f = await fixture(t, async () => {
+    throw Error("Unavailable bounded fixture route");
+  });
+  await f.command("start");
+  const failed = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error",
+  );
+  const attempts = failed.runs.at(-1).attempts.length;
+  const cancelled = await f.command("cancel");
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.runs.at(-1).terminalReason, "cancelled");
+  assert.equal(cancelled.runs.at(-1).attempts.length, attempts);
+  assert.equal(cancelled.pendingExperiment, null);
+});

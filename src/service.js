@@ -1221,7 +1221,14 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             break;
           }
           case "cancel": {
-            if (![...liveStatuses, "paused"].includes(p.status))
+            if (
+              ![
+                ...liveStatuses,
+                "paused",
+                "execution_error",
+                "blocked",
+              ].includes(p.status)
+            )
               fail("INVALID_STATE", "No active work to cancel");
             p.status = "cancelling";
             cancelAfter = true;
