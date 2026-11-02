@@ -174,7 +174,10 @@ export function createDshAdapter(ctx, options = {}) {
     return result.sessionId;
   }
   async function validateSession(sessionId) {
-    const result = await controller().projections({ sessionId });
+    const result = await controller().projections(
+      { sessionId },
+      lifetime.signal,
+    );
     if (result?.values?.agentPreset !== "research")
       throw new Error(
         "Select the native Research mode before binding this conversation",

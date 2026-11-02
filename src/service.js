@@ -1483,7 +1483,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       const historical =
         options.hash !== undefined || options.revision !== undefined;
       const record = historical
-        ? (p.fileVersions ?? [])
+        ? ((p.fileVersions ?? [])
             .filter(
               (f) =>
                 f.path === relative &&
@@ -1491,7 +1491,14 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                 (options.revision === undefined ||
                   f.revision <= options.revision),
             )
-            .at(-1)
+            .at(-1) ??
+          p.files.find(
+            (f) =>
+              f.path === relative &&
+              options.hash === f.sha256 &&
+              (options.revision === undefined ||
+                f.revision <= options.revision),
+          ))
         : p.files.find((f) => f.path === relative);
       const dir = await store.projectRoot(id);
       const file = await safePath(
@@ -1506,20 +1513,17 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           "ARTIFACT_TAMPERED",
           "Artifact changed outside revisioned service",
         );
-      return {
-        path: relative,
-        content: bytes.toString(
-          /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(
-            mimeFor(relative),
-          )
-            ? "base64"
-            : "utf8",
-        ),
-        encoding: /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(
+      const encoding =
+        options.encoding === "base64" ||
+        /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(
           mimeFor(relative),
         )
           ? "base64"
-          : "utf8",
+          : "utf8";
+      return {
+        path: relative,
+        content: bytes.toString(encoding),
+        encoding,
         hash: record.sha256,
         revision: record.revision,
         mime: mimeFor(relative),

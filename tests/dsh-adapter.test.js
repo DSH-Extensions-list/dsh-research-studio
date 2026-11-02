@@ -307,3 +307,23 @@ test("native tool result envelopes settle sidebar activity rather than leaving p
     [{ id: "read1", name: "research_source", status: "completed" }],
   );
 });
+
+test("binding the current Research session supplies native projection cancellation", async () => {
+  let signal;
+  const adapter = createDshAdapter({
+    sessionController: {
+      projections: async (_request, supplied) => {
+        supplied.throwIfAborted();
+        signal = supplied;
+        return { values: { agentPreset: "research" } };
+      },
+    },
+  });
+  assert.equal(
+    await adapter.validateSession("current-research"),
+    "current-research",
+  );
+  assert.ok(signal instanceof AbortSignal);
+  await adapter.dispose();
+  assert.equal(signal.aborted, true);
+});

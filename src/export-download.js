@@ -38,11 +38,14 @@ export async function buildExportArchive(
       );
     const artifact = await service.readArtifact(projectId, file.path, {
       hash: file.sha256,
+      encoding: "base64",
     });
     const bytes = Buffer.from(
       artifact.content,
       artifact.encoding === "base64" ? "base64" : "utf8",
     );
+    if (createHash("sha256").update(bytes).digest("hex") !== file.sha256)
+      throw new Error("Export payload does not match its frozen manifest hash");
     total += bytes.length;
     if (total > maxBytes)
       throw new Error("ZIP download exceeds the download size limit");
