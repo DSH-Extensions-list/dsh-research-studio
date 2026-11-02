@@ -1,5 +1,6 @@
 /** Authenticated workbench commands. UI and tools share the research service. */
 import { randomUUID } from "node:crypto";
+import { createDownloadHandler } from "./export-download.js";
 
 const fail = (code, message) => {
   throw Object.assign(new Error(message), { code });
@@ -165,6 +166,13 @@ export function registerRoutes(ctx, options) {
       kind: "exact",
       path: "/research-studio/api",
       handler: createApiHandler(options),
+    }),
+  );
+  ctx.effect(() =>
+    ctx.webServer.register({
+      kind: "exact",
+      path: "/research-studio/download",
+      handler: createDownloadHandler(options),
     }),
   );
 }

@@ -17,7 +17,8 @@
     "cordis.patch.yml",
     "README.md",
     "VERIFICATION.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE.md"
   ],
   "engines": {
     "node": ">=22.19",
