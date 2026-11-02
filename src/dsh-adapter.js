@@ -99,19 +99,33 @@ export function foldSessionEvent(state, frame) {
       });
     for (const block of message.content ?? [])
       if (block.type === "tool-call") {
-        state.tools.push({
-          id: block.id ?? `${event.seq}-${block.name}`,
-          name: block.name,
-          status: "requested",
-          seq: event.seq,
-        });
+        if (!state.tools.some((tool) => tool.id === block.id))
+          state.tools.push({
+            id: block.id ?? `${event.seq}-${block.name}`,
+            name: block.name,
+            status: "requested",
+            seq: event.seq,
+          });
       }
   }
+  if (event.type === "tool/call") {
+    const existing = state.tools.find((tool) => tool.id === data.callId);
+    if (existing) existing.status = "running";
+    else
+      state.tools.push({
+        id: data.callId,
+        name: data.name,
+        status: "running",
+        seq: event.seq,
+      });
+  }
   if (event.type === "tool/result" || event.type === "tool/end") {
-    const tool = state.tools.find(
-      (t) => t.id === data.toolCallId || t.id === data.id,
-    );
-    if (tool) tool.status = data.error ? "failed" : "completed";
+    const callId =
+      data.message?.toolCallId ?? data.toolCallId ?? data.callId ?? data.id;
+    const tool = state.tools.find((t) => t.id === callId);
+    if (tool)
+      tool.status =
+        (data.message?.isError ?? data.error) ? "failed" : "completed";
   }
   state.messages = state.messages.slice(-500);
   state.tools = state.tools.slice(-100);

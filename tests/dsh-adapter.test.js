@@ -266,3 +266,44 @@ test("chat projection excludes model-only context and skills from the human tran
     ["Why rejected?"],
   );
 });
+
+test("native tool result envelopes settle sidebar activity rather than leaving permanent spinners", () => {
+  const s = {
+    messages: [],
+    blocks: {},
+    running: false,
+    tools: [],
+    streamingText: "",
+    streamRevision: 0,
+  };
+  foldSessionEvent(s, {
+    type: "event",
+    event: {
+      type: "tool/call",
+      seq: 1,
+      data: {
+        callId: "read1",
+        name: "research_source",
+        arguments: { path: "notes/a.md" },
+      },
+    },
+  });
+  foldSessionEvent(s, {
+    type: "event",
+    event: {
+      type: "tool/result",
+      seq: 2,
+      data: {
+        message: {
+          toolCallId: "read1",
+          isError: false,
+          content: [{ type: "text", text: "evidence" }],
+        },
+      },
+    },
+  });
+  assert.deepEqual(
+    s.tools.map((t) => ({ id: t.id, name: t.name, status: t.status })),
+    [{ id: "read1", name: "research_source", status: "completed" }],
+  );
+});
