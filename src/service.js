@@ -527,8 +527,8 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         properties: {
           experiments: {
             ...stagePacketSchema(p.stage).properties.experiments,
-            minItems: 1,
-            maxItems: 1,
+            description:
+              "Exactly one replacement experiment; the host rejects any other count before execution.",
           },
           artifacts: stagePacketSchema(p.stage).properties.artifacts,
         },

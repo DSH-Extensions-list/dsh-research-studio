@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createResearchService } from "../src/service.js";
+import { assertObjectJsonSchema } from "@deepseek-ai/dsh-tools";
 
 async function fixture(t, dispatch) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "research-domain-"));
@@ -1640,6 +1641,7 @@ test("authorized failed-cell correction preserves successful matrix work and rep
       async (ctx) => {
         if (ctx.stage === "baseline") {
           if (ctx.phase === "correct") {
+            assertObjectJsonSchema(ctx.packetSchema);
             corrections++;
             assert.deepEqual(
               ctx.correctionContext.failedCells.map((c) => c.index),
