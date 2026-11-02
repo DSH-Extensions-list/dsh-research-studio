@@ -1,0 +1,321 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { act } from "react";
+import { Simulate } from "react-dom/test-utils";
+import { JSDOM } from "jsdom";
+
+test("native factory renders project evidence and persistent chat without executing research", async (t) => {
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  let factory;
+  const slots = {};
+  dom.window.__ModuleLoader__ = {
+    load(x) {
+      factory = x.factory;
+    },
+  };
+  const requests = [];
+  let releaseSlow;
+  const slow = new Promise((resolve) => {
+    releaseSlow = resolve;
+  });
+  const project = {
+    id: "p",
+    title: "Study",
+    question: "Why?",
+    cwd: "/tmp",
+    sessionId: "s",
+    revision: 1,
+    status: "ready",
+    stage: "protocol",
+    runs: [
+      { id: "r", status: "complete", attempts: [], stage: "protocol" },
+      { id: "r2", status: "paused", attempts: [], stage: "review" },
+    ],
+    activeRunId: "r",
+    files: [{ path: "sources/paper draft.txt", stage: "protocol" }],
+    sources: [],
+    ideas: [],
+    experiments: [],
+    audits: [],
+    exports: [],
+  };
+  globalThis.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    requests.push(body);
+    if (body.operation === "artifact" && body.path === "sources/slow.txt")
+      await slow;
+    return {
+      ok: true,
+      json: async () => ({
+        ok: true,
+        value:
+          body.operation === "list"
+            ? { projects: [project], defaultCwd: "/tmp" }
+            : body.operation === "load" || body.operation === "command"
+              ? project
+              : body.operation === "messages"
+                ? {
+                    messages: [
+                      {
+                        id: "u",
+                        role: "user",
+                        text: '[Research context {"projectId":"p"}]\nMy question',
+                      },
+                      {
+                        id: "m",
+                        role: "assistant",
+                        text: "Evidence [paper](research:sources/paper%20draft.txt#L2) [slow](research:sources/slow.txt) <img src=x onerror=alert(1)>",
+                      },
+                    ],
+                    running: false,
+                    tools: [],
+                  }
+                : body.operation === "artifact"
+                  ? {
+                      path: body.path,
+                      content: "Source text",
+                      mime: "text/plain",
+                    }
+                  : {},
+      }),
+    };
+  };
+  vm.runInThisContext(
+    fs.readFileSync(new URL("../client.js", import.meta.url), "utf8"),
+  );
+  const plugin = factory((x) => (x === "react" ? React : null));
+  plugin.apply({
+    slots: {
+      inject(_n, fn) {
+        fn();
+      },
+      register(spec, component) {
+        slots[spec.key || spec.id] = component;
+      },
+    },
+    layout: { selectPanel() {} },
+    sessions: {
+      list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} },
+    },
+  });
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    dom.window.close();
+  });
+  await act(async () => {
+    root.render(React.createElement(slots["research-studio"]));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.match(document.body.textContent, /Study/);
+  assert.match(document.body.textContent, /Evidence/);
+  assert.match(document.body.textContent, /My question/);
+  assert.doesNotMatch(document.body.textContent, /Research context/);
+  const citation = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "paper",
+  );
+  assert.ok(citation);
+  await act(async () => {
+    citation.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  assert.match(document.body.textContent, /Source text/);
+  assert.match(document.body.textContent, /Evidence/);
+  const slowCitation = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "slow",
+  );
+  await act(async () => {
+    slowCitation.click();
+    citation.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  await act(async () => {
+    releaseSlow();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  assert.ok(
+    document
+      .querySelector(".rs-preview")
+      .textContent.includes("sources/paper draft.txt"),
+  );
+  assert.ok(
+    !document
+      .querySelector(".rs-preview")
+      .textContent.includes("sources/slow.txt"),
+  );
+  assert.equal(document.querySelector("img"), null);
+  const runSelect = document.querySelector('[aria-label="Run"]');
+  await act(async () => {
+    runSelect.value = "r2";
+    runSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const composer = document.querySelector(
+    '[aria-label="Message research assistant"]',
+  );
+  await act(async () => {
+    composer.value = "Explain this";
+    Simulate.change(composer);
+  });
+  const send = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Send",
+  );
+  await act(async () => {
+    send.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const chat = requests.find((x) => x.operation === "chat");
+  assert.equal(chat.runId, "r2");
+  assert.equal(chat.stage, "review");
+  assert.equal(chat.artifact, "sources/paper draft.txt");
+  assert.ok(!requests.some((x) => x.operation === "command"));
+  project.status = "execution_error";
+  project.activeRunId = "r2";
+  project.runs[1].pendingMatrix = {
+    failedCell: { index: 1, receiptId: "bad" },
+  };
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 900));
+  });
+  const retry = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Retry failed cell",
+  );
+  assert.ok(retry);
+  await act(async () => {
+    retry.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const command = requests.find((x) => x.operation === "command");
+  assert.equal(command.command.action, "resume");
+  assert.equal(command.command.retryFailed, true);
+  project.status = "running";
+  delete project.runs[1].pendingMatrix;
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 900));
+  });
+  const pause = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Pause",
+  );
+  await act(async () => {
+    pause.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  assert.ok(
+    requests.some(
+      (x) => x.operation === "command" && x.command.action === "pause",
+    ),
+  );
+  project.status = "ready";
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 900));
+  });
+  const path = document.querySelector('[aria-label="Source path"]');
+  await act(async () => {
+    path.value = "paper.pdf";
+    Simulate.change(path);
+  });
+  const sourceImport = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Import source",
+  );
+  await act(async () => {
+    sourceImport.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const imported = requests.find(
+    (x) => x.operation === "command" && x.command.action === "source_import",
+  );
+  assert.deepEqual(imported.command.sources, [{ path: "paper.pdf" }]);
+  assert.equal(imported.command.expectedRevision, 1);
+});
+
+test("Research preset selection opens once per session edge and disposal unsubscribes", () => {
+  const dom = new JSDOM("", { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  let factory;
+  dom.window.__ModuleLoader__ = {
+    load(x) {
+      factory = x.factory;
+    },
+  };
+  vm.runInThisContext(
+    fs.readFileSync(new URL("../client.js", import.meta.url), "utf8"),
+  );
+  let snapshot = { byId: {} },
+    change,
+    disposed = false,
+    effectCleanup;
+  const panels = [];
+  const ctx = {
+    slots: {
+      inject(_n, fn) {
+        fn();
+      },
+      register() {},
+    },
+    layout: { selectPanel: (p) => panels.push(p) },
+    sessions: {
+      list: {
+        getSnapshot: () => snapshot,
+        subscribe(fn) {
+          change = fn;
+          return () => {
+            disposed = true;
+          };
+        },
+      },
+    },
+    effect(fn) {
+      effectCleanup = fn();
+    },
+  };
+  const plugin = factory((x) => (x === "react" ? React : null));
+  assert.deepEqual(plugin.inject, [
+    "slots",
+    "layout",
+    "sessions",
+    "uiWorkspace",
+  ]);
+  plugin.apply(ctx);
+  snapshot = {
+    byId: {
+      s: {
+        id: "s",
+        retainedBy: { mainView: 1 },
+        projectionValues: { agentPreset: "research" },
+      },
+    },
+  };
+  change();
+  change();
+  assert.deepEqual(panels, ["research-studio"]);
+  snapshot = {
+    byId: {
+      s: {
+        id: "s",
+        retainedBy: { mainView: 1 },
+        projectionValues: { agentPreset: "standard" },
+      },
+    },
+  };
+  change();
+  snapshot = {
+    byId: {
+      s: {
+        id: "s",
+        retainedBy: { mainView: 1 },
+        projectionValues: { agentPreset: "research" },
+      },
+    },
+  };
+  change();
+  assert.deepEqual(panels, ["research-studio", "research-studio"]);
+  effectCleanup();
+  assert.equal(disposed, true);
+  dom.window.close();
+});
