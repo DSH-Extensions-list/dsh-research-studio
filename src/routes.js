@@ -59,7 +59,7 @@ export function createApiHandler({connection,service,adapter,defaultCwd,capabili
         if (command.action==='bind') fail('OWNERSHIP','Native session binding is owned by the host');
         const project=await service.load(body.projectId);
         value=publicProject(await service.command(body.projectId,{...command,ownerSessionId:project.sessionId}));
-      } else if (body.operation==='artifact') value=await service.readArtifact(body.projectId,body.path);
+      } else if (body.operation==='artifact') value=await service.readArtifact(body.projectId,body.path,{hash:body.hash,revision:body.revision});
       else if (['chat','messages','stop'].includes(body.operation)) {
         const project=await ensureSession(await service.load(body.projectId));
         if (body.operation==='chat') value=await adapter.chat(project,{text:body.text,requestId:body.requestId,runId:body.runId,stage:body.stage,artifact:body.artifact,clientTimeZone:body.clientTimeZone});
