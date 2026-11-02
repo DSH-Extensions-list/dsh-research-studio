@@ -80,6 +80,12 @@ export function foldSessionEvent(state, frame) {
   if (event.type === "user/message" || event.type === "assistant/message") {
     const message = data.message ?? data;
     const role = event.type === "user/message" ? "user" : "assistant";
+    if (
+      role === "user" &&
+      message.source?.kind &&
+      message.source.kind !== "user"
+    )
+      return;
     const text = textOf(message.content);
     const id = message.id ?? `${role}-${event.seq}`;
     if (text && !state.messages.some((m) => m.id === id))

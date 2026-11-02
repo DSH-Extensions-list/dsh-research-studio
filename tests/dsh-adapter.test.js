@@ -227,3 +227,42 @@ test("terminal project state releases the captured Conductor run lease while pau
   assert.deepEqual(releases, [["s", "r"]]);
   await adapter.dispose();
 });
+
+test("chat projection excludes model-only context and skills from the human transcript", () => {
+  const s = {
+    messages: [],
+    blocks: {},
+    running: false,
+    tools: [],
+    streamingText: "",
+    streamRevision: 0,
+  };
+  foldSessionEvent(s, {
+    type: "event",
+    event: {
+      type: "user/message",
+      seq: 1,
+      data: {
+        id: "context",
+        content: [{ type: "text", text: "runtime internals" }],
+        source: { kind: "runtime-context", form: "context" },
+      },
+    },
+  });
+  foldSessionEvent(s, {
+    type: "event",
+    event: {
+      type: "user/message",
+      seq: 2,
+      data: {
+        id: "human",
+        content: [{ type: "text", text: "Why rejected?" }],
+        source: { kind: "user" },
+      },
+    },
+  });
+  assert.deepEqual(
+    s.messages.map((m) => m.text),
+    ["Why rejected?"],
+  );
+});
