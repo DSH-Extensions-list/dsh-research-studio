@@ -1,0 +1,1141 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const execFileAsync = promisify(execFile);
+const mimeFor = (file) =>
+  ({
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".md": "text/markdown",
+  })[path.extname(file).toLowerCase()] ?? "text/plain";
+import {
+  createStore,
+  hash,
+  clone,
+  fail,
+  text,
+  identifier,
+  safePath,
+  atomicJson,
+} from "./store.js";
+import {
+  runExperiment,
+  verifyReceipt,
+  hashInputs,
+  stopOwnedGroup,
+} from "./experiments.js";
+import {
+  validatePolicy,
+  activeRun,
+  applyPacket,
+  promptFor,
+  invalidate,
+  validateAudit,
+  dependencies,
+  AUDIT_DIMENSIONS,
+  stagePacketSchema,
+  STAGE_SCHEMAS,
+} from "./controller.js";
+
+const liveStatuses = ["running", "pausing", "waiting_for_checkpoint"];
+const actions = [
+  "bind",
+  "start",
+  "pause",
+  "resume",
+  "cancel",
+  "record",
+  "experiment",
+  "audit",
+  "export",
+  "import",
+  "source_import",
+];
+const stamp = () => new Date().toISOString();
+function event(p, type, data = {}) {
+  p.events.push({
+    id: randomUUID(),
+    type,
+    at: stamp(),
+    runId: p.activeRunId,
+    ...data,
+  });
+}
+function publicError(e) {
+  return {
+    code: e.code ?? "EXECUTION_ERROR",
+    message: String(e.message ?? e).slice(0, 10000),
+  };
+}
+export async function createResearchService({ root, dispatch, onChange } = {}) {
+  text(root, "root");
+  const store = await createStore(root);
+  const drivers = new Map(),
+    jobs = new Map();
+  let disposed = false;
+  const notify = (p) => {
+    try {
+      onChange?.(clone(p));
+    } catch {
+      /* A UI observer must not roll back durable work. */
+    }
+  };
+  async function commit(p, type, data = {}) {
+    p.revision++;
+    event(p, type, data);
+    const value = await store.save(p, { type, at: stamp(), ...data });
+    notify(value);
+    return value;
+  }
+  async function mutate(id, fn, type, data) {
+    return store.exclusive(id, async () => {
+      const p = await store.load(id);
+      await fn(p);
+      return commit(p, type, data);
+    });
+  }
+  async function artifact(
+    p,
+    relative,
+    content,
+    kind = "evidence",
+    internal = false,
+  ) {
+    if (!Buffer.isBuffer(content))
+      text(content, "artifact content", 20_000_000);
+    if (Buffer.isBuffer(content) && content.length > 20_000_000)
+      fail("INVALID_INPUT", "Artifact exceeds size limit");
+    if (
+      !internal &&
+      /^(research\.json|events\.jsonl|\.research-lock|experiments|exports|\.artifacts)(\/|$)/.test(
+        relative,
+      )
+    )
+      fail("INVALID_INPUT", "Reserved state file");
+    const dir = await store.projectRoot(p.id);
+    const file = await safePath(dir, relative, { allowMissing: true });
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await safePath(dir, relative, { allowMissing: true });
+    await fs.writeFile(file, content, { mode: 0o600 });
+    const blobPath = `.artifacts/${hash(content)}`;
+    const blob = await safePath(dir, blobPath, { allowMissing: true });
+    await fs.mkdir(path.dirname(blob), { recursive: true });
+    try {
+      await fs.writeFile(blob, content, { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (hash(await fs.readFile(blob)) !== hash(content))
+        fail("ARTIFACT_TAMPERED", "Historical artifact blob hash mismatch");
+    }
+    const record = {
+      path: relative,
+      sha256: hash(content),
+      bytes: Buffer.byteLength(content),
+      kind,
+      revision: p.revision + 1,
+      runId: p.activeRunId,
+      updatedAt: stamp(),
+    };
+    p.fileVersions ??= [];
+    p.fileVersions.push({ ...record, blobPath });
+    const index = p.files.findIndex((f) => f.path === relative);
+    if (index < 0) p.files.push(record);
+    else p.files[index] = record;
+    return record;
+  }
+  async function validateFiles(p) {
+    const dir = await store.projectRoot(p.id);
+    for (const f of p.files) {
+      const actual = hash(await fs.readFile(await safePath(dir, f.path)));
+      if (actual !== f.sha256)
+        fail(
+          "ARTIFACT_TAMPERED",
+          `Artifact changed outside revisioned service: ${f.path}`,
+        );
+    }
+    for (const e of p.experiments)
+      if (!(await verifyReceipt(e, { artifactRoot: dir })))
+        fail("ARTIFACT_TAMPERED", `Experiment receipt changed: ${e.id}`);
+  }
+  async function ownSession(p, session) {
+    if (session)
+      for (const other of await store.list())
+        if (other.id !== p.id && other.sessionId === session)
+          fail(
+            "OWNERSHIP",
+            "Native session is already bound to another research project",
+          );
+  }
+  // Recovery never repeats a stage launch or an interrupted experiment.
+  try {
+    for (const p of await store.list())
+      if (
+        liveStatuses.includes(p.status) ||
+        p.status === "cancelling" ||
+        p.pendingExperiment
+      ) {
+        if (p.pendingExperiment?.pid) {
+          const job = p.pendingExperiment;
+          let matching = false;
+          try {
+            const stat = await fs.readFile(`/proc/${job.pid}/stat`, "utf8");
+            matching =
+              job.startTicks &&
+              stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ===
+                job.startTicks;
+          } catch {}
+          if (matching) await stopOwnedGroup(job.pid);
+        }
+        p.status = "paused";
+        p.recovery = {
+          reason: "interrupted_on_restart",
+          at: stamp(),
+          pendingExperiment: p.pendingExperiment ?? null,
+        };
+        p.pendingExperiment = null;
+        if (p.activeRunId) {
+          const r = activeRun(p);
+          r.status = "paused";
+          for (const a of r.attempts)
+            if (a.status === "running") a.status = "interrupted";
+        }
+        await commit(p, "recovered_interrupted");
+      }
+  } catch (e) {
+    await store.close();
+    throw e;
+  }
+  async function execute(p, spec, signal, stage = p.stage) {
+    const dir = await store.projectRoot(p.id);
+    const timeoutMs = Math.min(
+      spec.timeoutMs ?? p.policy.experimentTimeoutMs,
+      p.policy.experimentTimeoutMs,
+    );
+    const benchmark = p.protocol?.benchmarks?.find(
+      (b) => b.id === (spec.benchmarkId ?? "default"),
+    );
+    if (p.protocol && !benchmark)
+      fail(
+        "INVALID_INPUT",
+        "Experiment benchmarkId must be declared in frozen protocol",
+      );
+    const receipt = await runExperiment({
+      cwd: spec.cwd ? await safePath(p.cwd, spec.cwd) : p.cwd,
+      authorizedCwd: p.cwd,
+      artifactRoot: dir,
+      argv: spec.argv,
+      inputs: spec.inputs ?? {},
+      metrics: p.protocol?.metrics ?? [],
+      benchmarkId: benchmark?.id ?? "default",
+      dataset: benchmark?.dataset ?? null,
+      split: benchmark?.split ?? null,
+      seed: spec.seed ?? null,
+      env: spec.env ?? {},
+      protocolHash: p.protocol ? hash(p.protocol) : null,
+      isolation: p.policy.isolation,
+      stage,
+      ideaId: activeRun(p).currentIdeaId ?? null,
+      runId: p.activeRunId,
+      projectId: p.id,
+      timeoutMs,
+      maxOutputBytes: p.policy.maxOutputBytes,
+      signal,
+      onSpawn: async (job) => {
+        let startTicks = null;
+        try {
+          const stat = await fs.readFile(`/proc/${job.pid}/stat`, "utf8");
+          startTicks = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+        } catch {}
+        await mutate(
+          p.id,
+          (current) => {
+            current.pendingExperiment = {
+              ...job,
+              startTicks,
+              runId: p.activeRunId,
+              stage,
+            };
+          },
+          "experiment_started",
+          { stage, attemptId: job.id },
+        );
+      },
+    });
+    await mutate(
+      p.id,
+      async (current) => {
+        current.pendingExperiment = null;
+        current.experiments.push(receipt);
+        for (const file of [
+          ...Object.keys(receipt.artifactHashes),
+          `experiments/${receipt.id}/receipt.json`,
+        ]) {
+          const contents = await fs.readFile(await safePath(dir, file));
+          current.files.push({
+            path: file,
+            sha256: hash(contents),
+            bytes: contents.length,
+            kind: "experiment",
+            runId: p.activeRunId,
+            revision: current.revision + 1,
+          });
+        }
+      },
+      "experiment_finished",
+      { attemptId: receipt.id, status: receipt.status },
+    );
+    return receipt;
+  }
+  function launch(id) {
+    if (drivers.has(id) || disposed) return;
+    const abort = new AbortController();
+    const job = { abort, promise: null };
+    drivers.set(id, job);
+    job.promise = drive(id, abort.signal)
+      .catch(async (error) => {
+        if (disposed) return;
+        await mutate(
+          id,
+          (p) => {
+            if (!liveStatuses.includes(p.status)) return;
+            p.status = "execution_error";
+            const r = activeRun(p);
+            r.status = p.status;
+            r.terminalReason = "execution_error";
+            r.error = publicError(error);
+          },
+          "driver_error",
+        ).catch(() => {});
+      })
+      .finally(() => {
+        if (drivers.get(id) === job) drivers.delete(id);
+      });
+  }
+  async function drive(id, signal) {
+    while (!signal.aborted && !disposed) {
+      let p = await store.load(id);
+      if (p.status !== "running") return;
+      const stage = p.stage,
+        runId = p.activeRunId,
+        attemptId = randomUUID();
+      await mutate(
+        id,
+        (current) => {
+          activeRun(current).attempts.push({
+            id: attemptId,
+            stage,
+            status: "running",
+            startedAt: stamp(),
+          });
+        },
+        "stage_started",
+        { stage, attemptId },
+      );
+      p = await store.load(id);
+      if (signal.aborted || disposed) return;
+      let result, error;
+      try {
+        const pending = activeRun(p).pendingCritique;
+        result =
+          pending?.stage === stage
+            ? pending.proposal
+            : await dispatch({
+                projectId: id,
+                runId,
+                stage,
+                prompt: promptFor(p),
+                requirements: STAGE_SCHEMAS[stage],
+                packetSchema: [
+                  "baseline",
+                  "subset",
+                  "full",
+                  "ablation",
+                  "ablation_refinement",
+                  "meta_refinement",
+                ].includes(stage)
+                  ? {
+                      type: "object",
+                      properties: {
+                        experiments:
+                          stagePacketSchema(stage).properties.experiments,
+                        artifacts:
+                          stagePacketSchema(stage).properties.artifacts,
+                      },
+                      required: ["experiments"],
+                      additionalProperties: true,
+                    }
+                  : stagePacketSchema(stage),
+                signal,
+                sessionId: p.sessionId,
+                snapshot: clone(p),
+                projectRoot: await store.projectRoot(id),
+                phase: [
+                  "baseline",
+                  "subset",
+                  "full",
+                  "ablation",
+                  "ablation_refinement",
+                  "meta_refinement",
+                ].includes(stage)
+                  ? "implement"
+                  : "stage",
+              });
+        if (signal.aborted) break;
+        if (!result || typeof result !== "object")
+          fail("INVALID_PACKET", "Stage packet must be an object");
+        const newIds = [...(pending?.receiptIds ?? [])];
+        if (!pending && result.artifacts) {
+          if (
+            !Array.isArray(result.artifacts) ||
+            result.artifacts.length > 1000
+          )
+            fail("INVALID_PACKET", "Invalid artifacts");
+          await mutate(
+            id,
+            async (current) => {
+              for (const f of result.artifacts)
+                await artifact(
+                  current,
+                  f.path,
+                  f.encoding === "base64"
+                    ? Buffer.from(f.content, "base64")
+                    : f.content,
+                  f.kind,
+                );
+            },
+            "stage_artifacts",
+            { stage },
+          );
+        }
+        if (!pending && result.experiments) {
+          if (
+            !Array.isArray(result.experiments) ||
+            result.experiments.length > 20
+          )
+            fail("INVALID_PACKET", "At most 20 experiments per packet");
+          for (const spec of result.experiments) {
+            if (signal.aborted) break;
+            const current = await store.load(id);
+            if (!liveStatuses.includes(current.status)) break;
+            const receipt = await execute(current, spec, signal, stage);
+            newIds.push(receipt.id);
+            if (receipt.status !== "completed")
+              fail(
+                "EXPERIMENT_EXECUTION_ERROR",
+                `Experiment ${receipt.id}: ${receipt.status}`,
+              );
+          }
+        }
+        if (signal.aborted) break;
+        function resolveNew(value) {
+          if (Array.isArray(value))
+            return value.flatMap((x) =>
+              x === "$new" ? newIds : [resolveNew(x)],
+            );
+          if (value && typeof value === "object")
+            return Object.fromEntries(
+              Object.entries(value).map(([k, v]) => [k, resolveNew(v)]),
+            );
+          return value === "$new" ? newIds[0] : value;
+        }
+        result = resolveNew(result);
+        if (
+          [
+            "baseline",
+            "subset",
+            "full",
+            "ablation",
+            "ablation_refinement",
+            "meta_refinement",
+          ].includes(stage)
+        ) {
+          if (!pending)
+            await mutate(
+              id,
+              (current) => {
+                activeRun(current).pendingCritique = {
+                  stage,
+                  proposal: result,
+                  receiptIds: newIds,
+                  at: stamp(),
+                };
+              },
+              "critique_pending",
+              { stage },
+            );
+          const fresh = await store.load(id);
+          if (signal.aborted || disposed) return;
+          const executionReceipts = fresh.experiments.filter((e) =>
+            (activeRun(fresh).pendingCritique?.receiptIds ?? []).includes(e.id),
+          );
+          const proposal = result;
+          result = await dispatch({
+            projectId: id,
+            runId,
+            stage,
+            phase: "critique",
+            role: "critic",
+            prompt:
+              promptFor(fresh) +
+              "\nIndependently critique the actual saved experiment receipts. Do not execute new experiments or trust the implementation proposal verdict. Return only a decision packet. Actual receipts: " +
+              JSON.stringify(executionReceipts),
+            requirements: STAGE_SCHEMAS[stage],
+            packetSchema: stagePacketSchema(stage),
+            signal,
+            sessionId: fresh.sessionId,
+            snapshot: clone(fresh),
+            projectRoot: await store.projectRoot(id),
+            executionReceipts,
+            implementationProposal: proposal,
+          });
+          if (signal.aborted) break;
+          if (result?.experiments?.length)
+            fail("INVALID_PACKET", "Critic cannot request execution");
+          result = resolveNew(result);
+        }
+        // Validate source excerpt against saved content before the pure state transition.
+        if (stage === "limitations")
+          for (const l of result.limitations ?? []) {
+            const dir = await store.projectRoot(id);
+            if (
+              !(
+                await fs.readFile(await safePath(dir, l.source), "utf8")
+              ).includes(l.excerpt)
+            )
+              fail(
+                "INVALID_PACKET",
+                "Limitation excerpt is absent from cited artifact",
+              );
+          }
+        await mutate(
+          id,
+          async (current) => {
+            if (
+              current.activeRunId !== runId ||
+              !liveStatuses.includes(current.status)
+            )
+              return;
+            await validateFiles(current);
+            const candidate = clone(current);
+            applyPacket(candidate, result);
+            const implementationProvenance =
+              activeRun(candidate).pendingCritique?.proposal;
+            delete activeRun(candidate).pendingCritique;
+            const a = activeRun(candidate).attempts.find(
+              (a) => a.id === attemptId,
+            );
+            a.status = "completed";
+            a.endedAt = stamp();
+            a.implementationModel = implementationProvenance?.model ?? null;
+            a.implementationChildId = implementationProvenance?.childId ?? null;
+            a.model = result.model ?? { assigned: null, observed: null };
+            a.childId = result.childId ?? null;
+            activeRun(candidate).executionRetries = 0;
+            if (
+              (["pausing", "waiting_for_checkpoint"].includes(current.status) &&
+                candidate.status === "pausing") ||
+              (["pausing", "waiting_for_checkpoint"].includes(current.status) &&
+                candidate.status === "waiting_for_checkpoint")
+            ) {
+              candidate.status = "paused";
+              activeRun(candidate).status = "paused";
+            }
+            Object.assign(current, candidate);
+          },
+          "stage_completed",
+          { stage, attemptId },
+        );
+      } catch (e) {
+        error = e;
+      }
+      if (error) {
+        if (signal.aborted) return;
+        await mutate(
+          id,
+          (current) => {
+            if (
+              current.activeRunId !== runId ||
+              !liveStatuses.includes(current.status)
+            )
+              return;
+            const r = activeRun(current);
+            const a = r.attempts.find((a) => a.id === attemptId);
+            a.status = "execution_error";
+            a.error = publicError(error);
+            a.endedAt = stamp();
+            r.executionRetries++;
+            if (
+              ["pausing", "waiting_for_checkpoint"].includes(current.status)
+            ) {
+              current.status = "paused";
+              r.status = "paused";
+            } else if (
+              r.executionRetries > current.policy.maxExecutionRetries
+            ) {
+              current.status = "execution_error";
+              r.status = "execution_error";
+              r.terminalReason = "execution_error";
+              r.error = publicError(error);
+            }
+          },
+          "stage_execution_error",
+          { stage, attemptId, error: publicError(error) },
+        );
+      }
+    }
+  }
+  const service = {
+    async list() {
+      return (await store.list()).map((p) => ({ ...p, idempotency: {} }));
+    },
+    async load(id) {
+      return { ...(await store.load(id)), idempotency: {} };
+    },
+    async create(input) {
+      if (disposed)
+        fail("SERVICE_DISPOSED", "Research service has been disposed");
+      if (!input || typeof input !== "object")
+        fail("INVALID_INPUT", "Project input required");
+      const {
+        title,
+        question,
+        cwd,
+        sessionId = null,
+        idempotencyKey = null,
+      } = input;
+      text(title, "title", 500);
+      text(question, "question", 100000);
+      text(cwd, "cwd", 10000);
+      if (sessionId !== null) text(sessionId, "sessionId", 200);
+      const policy = validatePolicy(input.policy);
+      const authorizedCwd = await fs.realpath(cwd);
+      if (!(await fs.stat(authorizedCwd)).isDirectory())
+        fail("INVALID_INPUT", "cwd must be a directory");
+      return store.exclusive("_creation", async () => {
+        const digest = hash({
+          title,
+          question,
+          cwd: authorizedCwd,
+          sessionId,
+          policy,
+        });
+        if (idempotencyKey) {
+          text(idempotencyKey, "idempotencyKey", 200);
+          const existing = (await store.list()).find(
+            (p) => p.creationKey === idempotencyKey,
+          );
+          if (existing) {
+            if (existing.creationHash !== digest)
+              fail(
+                "IDEMPOTENCY_CONFLICT",
+                "Creation key used with different input",
+              );
+            return existing;
+          }
+        }
+        await ownSession({ id: null }, sessionId);
+        const p = {
+          schemaVersion: 1,
+          id: randomUUID(),
+          title,
+          question,
+          cwd: authorizedCwd,
+          sessionId,
+          revision: 0,
+          status: "ready",
+          stage: "protocol",
+          stages: [],
+          limitations: [],
+          ideas: [],
+          experiments: [],
+          reviews: [],
+          audits: [],
+          events: [],
+          policy,
+          runs: [],
+          activeRunId: null,
+          files: [],
+          sources: [],
+          exports: [],
+          integrity: "unverified",
+          idempotency: {},
+          createdAt: stamp(),
+          creationKey: idempotencyKey,
+          creationHash: digest,
+        };
+        const created = await store.create(p);
+        notify(created);
+        return created;
+      });
+    },
+    async command(id, c) {
+      identifier(id);
+      if (!c || typeof c !== "object")
+        fail("INVALID_INPUT", "Command required");
+      text(c.idempotencyKey, "idempotencyKey", 200);
+      if (!Number.isInteger(c.expectedRevision) || c.expectedRevision < 0)
+        fail("INVALID_INPUT", "expectedRevision is required");
+      let launchAfter = false,
+        cancelAfter = false,
+        manual = null;
+      const value = await store.exclusive(id, async () => {
+        const p = await store.load(id);
+        if (c.projectId && c.projectId !== id)
+          fail("OWNERSHIP", "Command project does not match selected project");
+        const owner =
+          c.ownerSessionId ??
+          c.currentSessionId ??
+          (c.action === "bind" ? null : c.sessionId);
+        if (owner && p.sessionId && owner !== p.sessionId)
+          fail("OWNERSHIP", "Command belongs to a different native session");
+        const digest = hash(c);
+        const old = p.idempotency[c.idempotencyKey];
+        if (old) {
+          if (old.hash !== digest)
+            fail(
+              "IDEMPOTENCY_CONFLICT",
+              "Key already used for a different command",
+            );
+          return old.result;
+        }
+        if (c.expectedRevision !== p.revision)
+          fail(
+            "REVISION_CONFLICT",
+            `Expected revision ${c.expectedRevision}; current ${p.revision}`,
+          );
+        if (!actions.includes(c.action))
+          fail("INVALID_ACTION", `Unknown research command ${c.action}`);
+        switch (c.action) {
+          case "bind": {
+            text(c.sessionId, "sessionId", 200);
+            if (
+              liveStatuses.includes(p.status) ||
+              (p.status === "paused" && p.activeRunId)
+            )
+              fail(
+                "BUSY",
+                "An active or paused run cannot change its owning session",
+              );
+            await ownSession(p, c.sessionId);
+            p.sessionId = c.sessionId;
+            break;
+          }
+          case "start": {
+            if (!dispatch)
+              fail(
+                "DISPATCH_UNAVAILABLE",
+                "Conductor research dispatcher is unavailable",
+              );
+            if (!p.sessionId)
+              fail("SESSION_REQUIRED", "Bind a native Research session first");
+            if (
+              liveStatuses.includes(p.status) ||
+              p.status === "paused" ||
+              jobs.has(id)
+            )
+              fail("BUSY", "Project already owns work");
+            await validateFiles(p);
+            p.activeRunId = randomUUID();
+            p.stage = "protocol";
+            p.status = "running";
+            p.integrity = "unverified";
+            p.runs.push({
+              id: p.activeRunId,
+              sessionId: p.sessionId,
+              status: "running",
+              stage: "protocol",
+              startedAt: stamp(),
+              profile: p.policy.profile,
+              policy: clone(p.policy),
+              counters: {
+                limitationRounds: 0,
+                experimentRounds: 0,
+                ablationRefinements: 0,
+                reviewRounds: 0,
+                metaRefinements: 0,
+              },
+              engineering: 0,
+              executionRetries: 0,
+              attempts: [],
+              queue: [],
+              baselineExperimentIds: [],
+              bestExperimentIds: [],
+              methodRevision: 0,
+              refinementFailures: [],
+            });
+            launchAfter = true;
+            break;
+          }
+          case "pause": {
+            if (p.status !== "running")
+              fail("INVALID_STATE", "Only running research can pause");
+            p.status = "pausing";
+            activeRun(p).status = "pausing";
+            p.pauseRequestedAt = stamp();
+            const timer = setTimeout(() => {
+              mutate(
+                id,
+                (current) => {
+                  if (current.status === "pausing")
+                    current.status = "waiting_for_checkpoint";
+                },
+                "pause_checkpoint_deadline",
+              ).catch(() => {});
+            }, p.policy.pauseCheckpointDeadlineMs);
+            timer.unref?.();
+            break;
+          }
+          case "resume": {
+            if (!dispatch)
+              fail(
+                "DISPATCH_UNAVAILABLE",
+                "Conductor research dispatcher is unavailable",
+              );
+            if (
+              !["paused", "execution_error", "blocked"].includes(p.status) ||
+              !p.activeRunId
+            )
+              fail(
+                "INVALID_STATE",
+                "Only paused or recoverable failed research can resume",
+              );
+            if (drivers.has(id) || jobs.has(id))
+              fail("BUSY", "Previous work has not released ownership");
+            p.status = "running";
+            activeRun(p).status = "running";
+            activeRun(p).executionRetries = 0;
+            activeRun(p).resumeRequests ??= [];
+            activeRun(p).resumeRequests.push({
+              at: stamp(),
+              feedback: c.feedback ?? null,
+              context: c.resumeContext ?? null,
+            });
+            launchAfter = true;
+            break;
+          }
+          case "cancel": {
+            if (![...liveStatuses, "paused"].includes(p.status))
+              fail("INVALID_STATE", "No active work to cancel");
+            p.status = "cancelling";
+            cancelAfter = true;
+            break;
+          }
+          case "record": {
+            if (liveStatuses.includes(p.status) || p.status === "cancelling")
+              fail("BUSY", "Pause research before editing evidence");
+            await artifact(p, c.path, c.content, c.kind);
+            invalidate(
+              p,
+              c.changeKind ??
+                (c.path.startsWith("manuscript/") ? "manuscript" : "code"),
+            );
+            break;
+          }
+          case "import":
+          case "source_import": {
+            if (liveStatuses.includes(p.status))
+              fail("BUSY", "Pause research before importing evidence");
+            if (
+              !Array.isArray(c.sources) ||
+              !c.sources.length ||
+              c.sources.length > 1000
+            )
+              fail("INVALID_INPUT", "Source list required");
+            for (const source of c.sources) {
+              const file = await safePath(p.cwd, source.path);
+              if (!(await fs.stat(file)).isFile())
+                fail("INVALID_INPUT", "Import source must be a file");
+              const contents = await fs.readFile(file);
+              if (contents.length > 20_000_000)
+                fail("INVALID_INPUT", "Source exceeds import limit");
+              const artifactPath = `sources/${randomUUID()}-${path.basename(file)}`;
+              await artifact(p, artifactPath, contents, "source");
+              let extraction = { status: "not_required" };
+              if (path.extname(file).toLowerCase() === ".pdf") {
+                try {
+                  const { stdout } = await execFileAsync(
+                    "pdftotext",
+                    ["-layout", file, "-"],
+                    {
+                      timeout: 15000,
+                      maxBuffer: 20_000_000,
+                      killSignal: "SIGKILL",
+                      encoding: "utf8",
+                    },
+                  );
+                  if (stdout.trim()) {
+                    const extractedPath = artifactPath + ".txt";
+                    await artifact(p, extractedPath, stdout, "source-text");
+                    extraction = {
+                      status: "completed",
+                      artifact: extractedPath,
+                      engine: "pdftotext",
+                      at: stamp(),
+                    };
+                  } else
+                    extraction = {
+                      status: "empty",
+                      reason: "No extractable text; scanned paper may need OCR",
+                    };
+                } catch (error) {
+                  extraction = {
+                    status: error.code === "ENOENT" ? "unavailable" : "failed",
+                    error: publicError(error),
+                    engine: "pdftotext",
+                  };
+                }
+              }
+              p.sources.push({
+                extraction,
+                id: randomUUID(),
+                artifact: artifactPath,
+                sourcePath: source.path,
+                title: source.title ?? path.basename(file),
+                kind: source.kind ?? "source",
+                origin: "imported",
+                sha256: hash(contents),
+                importedAt: stamp(),
+                prerequisites: "unverified",
+              });
+            }
+            invalidate(p, "code");
+            break;
+          }
+          case "experiment": {
+            if (!p.activeRunId)
+              fail("INVALID_STATE", "Experiment requires an existing run");
+            if (jobs.has(id) || drivers.has(id) || p.pendingExperiment)
+              fail("BUSY", "Project already owns an active execution");
+            if (
+              ![
+                "paused",
+                "execution_error",
+                "completed_unverified",
+                "blocked",
+                "exhausted",
+              ].includes(p.status)
+            )
+              fail(
+                "INVALID_STATE",
+                "Pause research before a manual experiment",
+              );
+            const spec = c.experiment ?? c;
+            manual = { spec, stage: c.stage ?? p.stage };
+            p.status = "running";
+            break;
+          }
+          case "audit": {
+            await validateFiles(p);
+            validateAudit(p, c.report ?? c);
+            break;
+          }
+          case "export": {
+            await validateFiles(p);
+            const deps = dependencies(p);
+            for (const a of p.audits)
+              if (a.status === "pass" && hash(a.dependencies) !== hash(deps)) {
+                a.previousStatus = a.status;
+                a.status = "stale";
+              }
+            const reports = AUDIT_DIMENSIONS.map((d) =>
+              p.audits.filter((a) => a.dimension === d).at(-1),
+            );
+            p.integrity = reports.every(
+              (a) =>
+                a?.status === "pass" && hash(a.dependencies) === hash(deps),
+            )
+              ? "passed"
+              : "unverified";
+            const exportId = randomUUID();
+            const exportPath = `exports/${exportId}/manifest.json`;
+            const files = [];
+            const dir = await store.projectRoot(p.id);
+            for (const f of p.files.filter(
+              (f) => !f.path.startsWith("exports/"),
+            )) {
+              const copyPath = `exports/${exportId}/files/${f.path}`;
+              const bytes = await fs.readFile(await safePath(dir, f.path));
+              const destination = await safePath(dir, copyPath, {
+                allowMissing: true,
+              });
+              await fs.mkdir(path.dirname(destination), { recursive: true });
+              await fs.writeFile(destination, bytes, { mode: 0o600 });
+              files.push({
+                path: f.path,
+                bundlePath: copyPath,
+                sha256: f.sha256,
+                bytes: bytes.length,
+              });
+            }
+            const manifest = {
+              schemaVersion: 1,
+              projectId: id,
+              revision: p.revision,
+              runId: p.activeRunId,
+              createdAt: stamp(),
+              profile: p.policy.profile,
+              policy: p.policy,
+              counters: p.activeRunId ? activeRun(p).counters : null,
+              integrity: p.integrity,
+              dependencies: deps,
+              files,
+              snapshot: { ...clone(p), idempotency: {} },
+            };
+            await artifact(
+              p,
+              exportPath,
+              JSON.stringify(manifest, null, 2),
+              "export",
+              true,
+            );
+            p.exports.push({
+              id: exportId,
+              path: exportPath,
+              sha256: hash(JSON.stringify(manifest, null, 2)),
+              revision: p.revision + 1,
+              integrity: p.integrity,
+            });
+            break;
+          }
+        }
+        p.revision++;
+        event(p, `command_${c.action}`);
+        const response = clone(p);
+        response.idempotency = {};
+        p.idempotency[c.idempotencyKey] = { hash: digest, result: response };
+        await store.save(p, { type: `command_${c.action}`, at: stamp() });
+        notify(p);
+        return response;
+      });
+      if (launchAfter) launch(id);
+      if (cancelAfter) {
+        drivers.get(id)?.abort.abort();
+        jobs.get(id)?.abort.abort();
+        await Promise.allSettled(
+          [drivers.get(id)?.promise, jobs.get(id)?.promise].filter(Boolean),
+        );
+        return mutate(
+          id,
+          (p) => {
+            p.status = "cancelled";
+            p.pendingExperiment = null;
+            if (p.activeRunId) {
+              const r = activeRun(p);
+              r.status = "cancelled";
+              r.terminalReason = "cancelled";
+              r.endedAt = stamp();
+              for (const a of r.attempts)
+                if (a.status === "running") a.status = "cancelled";
+            }
+          },
+          "cancelled",
+        );
+      }
+      if (manual) {
+        const abort = new AbortController();
+        const job = { abort, promise: null };
+        jobs.set(id, job);
+        job.promise = (async () => {
+          try {
+            await execute(
+              await store.load(id),
+              manual.spec,
+              abort.signal,
+              manual.stage,
+            );
+          } catch (error) {
+            await mutate(
+              id,
+              (p) => {
+                p.lastExecutionError = publicError(error);
+              },
+              "manual_execution_error",
+            );
+          } finally {
+            await mutate(
+              id,
+              (p) => {
+                if ([...liveStatuses].includes(p.status)) p.status = "paused";
+              },
+              "manual_execution_settled",
+            );
+            jobs.delete(id);
+          }
+        })();
+      }
+      return value;
+    },
+    async readArtifact(id, relative, options = {}) {
+      const p = await store.load(id);
+      const historical =
+        options.hash !== undefined || options.revision !== undefined;
+      const record = historical
+        ? (p.fileVersions ?? [])
+            .filter(
+              (f) =>
+                f.path === relative &&
+                (!options.hash || f.sha256 === options.hash) &&
+                (options.revision === undefined ||
+                  f.revision <= options.revision),
+            )
+            .at(-1)
+        : p.files.find((f) => f.path === relative);
+      const dir = await store.projectRoot(id);
+      const file = await safePath(
+        dir,
+        historical && record?.blobPath ? record.blobPath : relative,
+        { allowMissing: true },
+      );
+      if (!record) fail("ARTIFACT_NOT_FOUND", "Artifact is not registered");
+      const bytes = await fs.readFile(file);
+      if (hash(bytes) !== record.sha256)
+        fail(
+          "ARTIFACT_TAMPERED",
+          "Artifact changed outside revisioned service",
+        );
+      return {
+        path: relative,
+        content: bytes.toString(
+          /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(
+            mimeFor(relative),
+          )
+            ? "base64"
+            : "utf8",
+        ),
+        encoding: /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(
+          mimeFor(relative),
+        )
+          ? "base64"
+          : "utf8",
+        hash: record.sha256,
+        revision: record.revision,
+        mime: mimeFor(relative),
+      };
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const job of [...drivers.values(), ...jobs.values()])
+        job.abort.abort();
+      await Promise.allSettled(
+        [...drivers.values(), ...jobs.values()].map((j) => j.promise),
+      );
+      for (const p of await store.list())
+        if (liveStatuses.includes(p.status)) {
+          p.status = "paused";
+          if (p.activeRunId) activeRun(p).status = "paused";
+          await commit(p, "service_paused");
+        }
+      await store.close();
+    },
+  };
+  return service;
+}

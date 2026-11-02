@@ -1,0 +1,1019 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createResearchService } from "../src/service.js";
+
+async function fixture(t, dispatch) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "research-domain-"));
+  const cwd = path.join(dir, "work");
+  await fs.mkdir(cwd);
+  const service = await createResearchService({
+    root: path.join(dir, "state"),
+    dispatch,
+  });
+  t.after(async () => {
+    await service.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const project = await service.create({
+    title: "Toy",
+    question: "Does changing x improve accuracy?",
+    cwd,
+    sessionId: "session-a",
+    policy: { seedPoolSize: 2, maxExperimentRounds: 1 },
+  });
+  return {
+    service,
+    project,
+    dir,
+    cwd,
+    command: async (action, data = {}) => {
+      const p = await service.load(project.id);
+      return service.command(p.id, {
+        action,
+        expectedRevision: p.revision,
+        idempotencyKey: crypto.randomUUID(),
+        sessionId: "session-a",
+        ...data,
+      });
+    },
+  };
+}
+async function waitFor(service, id, predicate) {
+  for (let i = 0; i < 500; i++) {
+    const p = await service.load(id);
+    if (predicate(p)) return p;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw Error("controller did not settle");
+}
+
+test("commands enforce revision, session ownership, idempotency and reject unknown actions", async (t) => {
+  const { service, project } = await fixture(t);
+  const c = {
+    action: "record",
+    expectedRevision: project.revision,
+    idempotencyKey: "same-key",
+    sessionId: "session-a",
+    path: "notes/question.md",
+    content: "A question",
+  };
+  const a = await service.command(project.id, c);
+  const b = await service.command(project.id, c);
+  assert.equal(a.revision, b.revision);
+  await assert.rejects(
+    service.command(project.id, { ...c, content: "changed" }),
+    { code: "IDEMPOTENCY_CONFLICT" },
+  );
+  await assert.rejects(
+    service.command(project.id, { ...c, idempotencyKey: "new" }),
+    { code: "REVISION_CONFLICT" },
+  );
+  await assert.rejects(
+    service.command(project.id, {
+      ...c,
+      expectedRevision: a.revision,
+      idempotencyKey: "wrong-owner",
+      sessionId: "session-b",
+    }),
+    { code: "OWNERSHIP" },
+  );
+  await assert.rejects(
+    service.command(project.id, {
+      ...c,
+      action: "unknown",
+      expectedRevision: a.revision,
+      idempotencyKey: "unknown",
+    }),
+    { code: "INVALID_ACTION" },
+  );
+  assert.equal(
+    (await service.readArtifact(project.id, "notes/question.md")).content,
+    "A question",
+  );
+});
+
+test("path and symlink escapes are refused for writes, reads, imports and project ids", async (t) => {
+  const { service, project, command, dir } = await fixture(t);
+  await assert.rejects(
+    command("record", { path: "../escape", content: "no" }),
+    { code: "PATH_ESCAPE" },
+  );
+  await fs.symlink(dir, path.join(dir, "state", project.id, "escape"));
+  await assert.rejects(command("record", { path: "escape/x", content: "no" }), {
+    code: "PATH_ESCAPE",
+  });
+  await assert.rejects(service.readArtifact(project.id, "escape/work"), {
+    code: "PATH_ESCAPE",
+  });
+  await assert.rejects(
+    command("import", { sources: [{ path: "/etc/passwd" }] }),
+    { code: "PATH_ESCAPE" },
+  );
+  await assert.rejects(service.load("../work"), { code: "INVALID_ID" });
+});
+
+test("durable journal repairs missing manifest and ignores only a torn last journal record", async (t) => {
+  const { service, project, command, dir } = await fixture(t);
+  const updated = await command("record", {
+    path: "notes/a.md",
+    content: "durable",
+  });
+  await service.dispose();
+  await fs.writeFile(
+    path.join(dir, "state", project.id, "research.json"),
+    "bad snapshot",
+  );
+  await fs.appendFile(
+    path.join(dir, "state", project.id, "events.jsonl"),
+    "{torn",
+  );
+  const reopened = await createResearchService({
+    root: path.join(dir, "state"),
+  });
+  t.after(async () => {
+    await reopened.dispose();
+  });
+  assert.equal((await reopened.load(project.id)).revision, updated.revision);
+  assert.equal(
+    (await reopened.readArtifact(project.id, "notes/a.md")).content,
+    "durable",
+  );
+  await reopened.dispose();
+});
+
+test("start requires dispatcher and persisted session", async (t) => {
+  const { command } = await fixture(t);
+  await assert.rejects(command("start"), { code: "DISPATCH_UNAVAILABLE" });
+});
+
+test("malformed stage output exhausts format retries without consuming scientific rounds", async (t) => {
+  let count = 0;
+  const { service, project, command } = await fixture(t, async () => {
+    count++;
+    return { verdict: "Good" };
+  });
+  await command("start");
+  const p = await waitFor(
+    service,
+    project.id,
+    (p) => p.status === "execution_error",
+  );
+  assert.equal(count, 3);
+  assert.equal(p.runs[0].counters.experimentRounds, 0);
+  assert.equal(p.runs[0].terminalReason, "execution_error");
+  assert.equal(p.ideas.length, 0);
+});
+
+test("pause stops admitting stages, resume continues and cancel ignores late model packets", async (t) => {
+  let release;
+  let calls = 0;
+  const { service, project, command } = await fixture(t, async () => {
+    calls++;
+    return new Promise((r) => {
+      release = r;
+    });
+  });
+  await command("start");
+  await waitFor(service, project.id, (p) => p.runs[0]?.attempts.length === 1);
+  await command("pause");
+  release({
+    protocol: {
+      metrics: [{ name: "accuracy", direction: "maximize", tolerance: 0 }],
+      dataset: "toy",
+      split: "heldout",
+    },
+    evidence: [],
+  });
+  await waitFor(service, project.id, (p) => p.status === "paused");
+  assert.equal(calls, 1);
+  await command("resume");
+  await waitFor(service, project.id, (p) => p.runs[0]?.attempts.length === 2);
+  let cancelSettled = false;
+  const cancellation = command("cancel").then((value) => {
+    cancelSettled = true;
+    return value;
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(cancelSettled, false);
+  release({
+    limitations: [
+      {
+        id: "l1",
+        text: "limit",
+        source: "sources/paper.txt",
+        excerpt: "limit",
+        verified: true,
+      },
+    ],
+    expand: false,
+    evidence: [],
+  });
+  await cancellation;
+  const p = await waitFor(service, project.id, (p) => p.status === "cancelled");
+  assert.equal(p.stage, "limitations");
+  assert.equal(p.stages.length, 1);
+});
+
+test("scientific Good requires matching real receipts; arbitrary agent verdict is execution error", async (t) => {
+  const { service, project, command } = await fixture(t, async ({ stage }) =>
+    stage === "protocol"
+      ? {
+          protocol: {
+            metrics: [
+              { name: "accuracy", direction: "maximize", tolerance: 0 },
+            ],
+            dataset: "toy",
+            split: "test",
+          },
+          evidence: [],
+        }
+      : stage === "limitations"
+        ? {
+            limitations: [
+              {
+                id: "l",
+                text: "small sample",
+                source: "sources/source.txt",
+                excerpt: "small sample",
+                verified: true,
+              },
+            ],
+            expand: false,
+            evidence: ["sources/source.txt"],
+          }
+        : stage === "seeds"
+          ? {
+              ideas: [0, 1].map((i) => ({
+                id: `seed${i}`,
+                hypothesis: `Hypothesis ${i}`,
+                mechanism: "Change parameter",
+                novelty: {
+                  score: 8 - i,
+                  rationale: "distinct",
+                  references: [
+                    {
+                      title: "A",
+                      url: "https://example.org/a",
+                      retrievedAt: "2026-11-02",
+                      artifact: "sources/source.txt",
+                    },
+                    {
+                      title: "B",
+                      url: "https://example.org/b",
+                      retrievedAt: "2026-11-02",
+                      artifact: "sources/source.txt",
+                    },
+                  ],
+                },
+              })),
+              evidence: ["sources/source.txt"],
+            }
+          : { verdict: "Good", rationale: "trust me", experimentIds: ["fake"] },
+  );
+  await command("record", {
+    path: "sources/source.txt",
+    content: "small sample",
+  });
+  await command("start");
+  const p = await waitFor(
+    service,
+    project.id,
+    (p) => p.status === "execution_error",
+  );
+  assert.equal(p.stage, "baseline");
+  assert.equal(p.ideas.filter((i) => i.status === "successful").length, 0);
+});
+
+test("parallel revision commands serialize so exactly one mutation wins", async (t) => {
+  const { service, project } = await fixture(t);
+  const results = await Promise.allSettled(
+    [0, 1].map((i) =>
+      service.command(project.id, {
+        action: "record",
+        expectedRevision: project.revision,
+        idempotencyKey: `key${i}`,
+        sessionId: "session-a",
+        path: `notes/${i}`,
+        content: "x",
+      }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.code,
+    "REVISION_CONFLICT",
+  );
+});
+
+test("source import preserves provenance and exports retain real artifacts and tamper detection", async (t) => {
+  const { service, project, command, cwd, dir } = await fixture(t);
+  await fs.writeFile(path.join(cwd, "paper.txt"), "prior evidence");
+  await command("import", {
+    sources: [{ path: "paper.txt", title: "Existing paper", kind: "paper" }],
+  });
+  let p = await service.load(project.id);
+  assert.equal(p.sources.length, 1);
+  assert.equal(p.ideas.length, 0);
+  assert.equal(p.sources[0].origin, "imported");
+  p = await command("export");
+  assert.equal(p.exports.length, 1);
+  assert.equal(p.integrity, "unverified");
+  const bundle = JSON.parse(
+    (await service.readArtifact(project.id, p.exports[0].path)).content,
+  );
+  assert.ok(bundle.files.some((f) => f.path.startsWith("sources/")));
+  await fs.writeFile(
+    path.join(dir, "state", project.id, p.sources[0].artifact),
+    "tampered",
+  );
+  await assert.rejects(command("export"), { code: "ARTIFACT_TAMPERED" });
+});
+
+function sourcePacket(stage) {
+  if (stage === "protocol")
+    return {
+      protocol: {
+        dataset: "toy-v1",
+        split: "test",
+        metrics: [
+          { name: "accuracy", direction: "maximize", tolerance: 0.001 },
+        ],
+      },
+      evidence: [],
+    };
+  if (stage === "limitations")
+    return {
+      limitations: [
+        {
+          id: "limit",
+          text: "small sample",
+          source: "sources/paper.txt",
+          excerpt: "small sample",
+          verified: true,
+        },
+      ],
+      expand: true,
+      evidence: ["sources/paper.txt"],
+    };
+  if (stage === "seeds")
+    return {
+      ideas: [0, 1].map((i) => ({
+        id: `seed-${i}`,
+        hypothesis: `Hypothesis ${i}`,
+        mechanism: "Change parameter",
+        novelty: {
+          score: 8 - i,
+          rationale: "Different parameter",
+          references: [
+            {
+              title: "Reference A",
+              url: "https://example.org/a",
+              retrievedAt: "2026-11-02",
+              artifact: "sources/paper.txt",
+            },
+            {
+              title: "Reference B",
+              url: "https://example.org/b",
+              retrievedAt: "2026-11-02",
+              artifact: "sources/paper.txt",
+            },
+          ],
+        },
+      })),
+      evidence: ["sources/paper.txt"],
+    };
+}
+function toyExperiment(score) {
+  return {
+    argv: [
+      process.execPath,
+      "-e",
+      `console.log(JSON.stringify({accuracy:${score}}))`,
+    ],
+    inputs: { code: ["code.js"], evaluator: ["eval.js"], data: ["data.json"] },
+    seed: 1,
+  };
+}
+async function scientificFixture(t, handler, policy = {}) {
+  let fixtureData;
+  const f = await fixture(t, async (ctx) => {
+    const simple = sourcePacket(ctx.stage);
+    if (ctx.stage === "seeds" && ctx.snapshot.policy.seedPoolSize !== 2) {
+      const base = simple.ideas[0];
+      simple.ideas = Array.from(
+        { length: ctx.snapshot.policy.seedPoolSize },
+        (_, i) => ({
+          ...structuredClone(base),
+          id: `seed-${i}`,
+          hypothesis: `Hypothesis ${i}`,
+          novelty: { ...structuredClone(base.novelty), score: 8 - i / 10 },
+        }),
+      );
+    }
+    const packet = simple ?? (await handler(ctx, fixtureData));
+    if (ctx.phase === "critique") {
+      delete packet.experiments;
+      delete packet.artifacts;
+      packet.experimentIds = ctx.executionReceipts.map((e) => e.id);
+      if (packet.components)
+        packet.components = packet.components.map((c) => ({
+          ...c,
+          experimentId: ctx.executionReceipts[0].id,
+        }));
+    }
+    return packet;
+  });
+  fixtureData = f;
+  await fs.writeFile(path.join(f.cwd, "code.js"), "// model");
+  await fs.writeFile(path.join(f.cwd, "eval.js"), "// frozen evaluator");
+  await fs.writeFile(path.join(f.cwd, "data.json"), "[1,2,3]");
+  await f.command("record", {
+    path: "sources/paper.txt",
+    content: "small sample; Reference A; Reference B",
+  });
+  if (Object.keys(policy).length) {
+    // Policy is fixed at project creation, create a second bounded project.
+    const old = f.project;
+    f.project = await f.service.create({
+      title: "bounded",
+      question: "Toy full lifecycle",
+      cwd: f.cwd,
+      sessionId: "session-bound",
+      policy: { seedPoolSize: 2, ...policy },
+    });
+    f.command = async (action, data = {}) => {
+      const p = await f.service.load(f.project.id);
+      return f.service.command(p.id, {
+        action,
+        expectedRevision: p.revision,
+        idempotencyKey: crypto.randomUUID(),
+        sessionId: "session-bound",
+        ...data,
+      });
+    };
+    await f.command("record", {
+      path: "sources/paper.txt",
+      content: "small sample; Reference A; Reference B",
+    });
+  }
+  return f;
+}
+const trial = (ctx, verdict = "Good", score = 0.7) => ({
+  verdict,
+  rationale: "Measured toy accuracy comparison",
+  ideaId: ctx.snapshot.runs.at(-1).currentIdeaId,
+  experiments: [toyExperiment(score)],
+  experimentIds: ["$new"],
+  evidence: ["sources/paper.txt"],
+});
+
+test("bounded no-good run evaluates distinct initial seeds, exhausts engineering retries and never scales up", async (t) => {
+  const calls = [];
+  const f = await scientificFixture(t, async (ctx) => {
+    if (ctx.phase !== "critique") calls.push(ctx.stage);
+    if (ctx.stage === "baseline") return trial(ctx, "Good", 0.5);
+    if (ctx.stage === "subset") return trial(ctx, "Engineer", 0.5);
+    throw Error("Unexpected scale-up");
+  });
+  await f.command("start");
+  const p = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "exhausted",
+  );
+  assert.equal(calls.filter((s) => s === "subset").length, 6);
+  assert.equal(calls.filter((s) => s === "full").length, 0);
+  assert.equal(p.runs[0].counters.limitationRounds, 16);
+  assert.equal(p.runs[0].counters.experimentRounds, 1);
+  assert.equal(p.runs[0].terminalReason, "no_successful_idea");
+  assert.equal(
+    p.ideas.filter((i) => i.status === "engineering_exhausted").length,
+    2,
+  );
+});
+
+test("full lifecycle preserves best after failed refinement, bounds review, exports inconclusive audits", async (t) => {
+  const f = await scientificFixture(t, async (ctx) => {
+    const r = ctx.snapshot.runs.at(-1);
+    const stage = ctx.stage;
+    if (stage === "baseline") return trial(ctx, "Good", 0.5);
+    if (["subset", "full"].includes(stage)) return trial(ctx, "Good", 0.75);
+    if (stage === "selection")
+      return {
+        ideaId: ctx.snapshot.ideas.find((i) => i.status === "successful").id,
+        metric: "accuracy",
+        rubric: "Highest heldout accuracy; tie uses simpler method",
+        rationale: "Tied at 0.75",
+        evidence: ["sources/paper.txt"],
+      };
+    if (stage === "ablation") {
+      return {
+        verdict: "Good",
+        rationale: "Component removal reduces accuracy",
+        components: [
+          { name: "component", removed: true, experimentId: "$new" },
+        ],
+        experiments: [toyExperiment(0.6)],
+        experimentIds: ["$new"],
+        evidence: ["sources/paper.txt"],
+      };
+    }
+    if (stage === "draft")
+      return {
+        artifacts: [
+          {
+            path: "manuscript/draft.md",
+            content: "Accuracy is 0.75 in the toy setup.",
+          },
+          { path: "manuscript/method.js", content: "// model" },
+        ],
+        artifact: "manuscript/draft.md",
+        bibliography: [],
+        claims: [
+          {
+            text: "Toy accuracy 0.75",
+            codePath: "manuscript/method.js",
+            experimentIds: r.bestExperimentIds,
+          },
+        ],
+        evidence: ["sources/paper.txt"],
+      };
+    if (stage === "review")
+      return {
+        score: 7,
+        issues: [
+          { id: "i1", text: "Check sensitivity", experimentRequired: true },
+        ],
+        evidence: ["manuscript/draft.md"],
+      };
+    if (stage === "rebuttal")
+      return {
+        artifact: "manuscript/draft.md",
+        experiments: [toyExperiment(0.75)],
+        experimentIds: ["$new"],
+        changes: [
+          {
+            issueId: "i1",
+            path: "manuscript/draft.md",
+            experimentIds: ["$new"],
+          },
+        ],
+        evidence: ["manuscript/draft.md"],
+      };
+    if (stage === "meta_review")
+      return {
+        decision: "refine",
+        rationale: "Try changed parameter",
+        evidence: ["manuscript/draft.md"],
+      };
+    if (stage === "meta_refinement") return trial(ctx, "Bad", 0.6);
+    if (stage === "audit")
+      return {
+        reports: ["reproduction", "specification", "references", "method"].map(
+          (dimension) => ({
+            dimension,
+            status: "inconclusive",
+            engine: "toy deterministic review",
+            evidence: ["manuscript/draft.md"],
+          }),
+        ),
+        evidence: ["manuscript/draft.md"],
+      };
+    throw Error(stage);
+  });
+  await f.command("start");
+  const p = await waitFor(f.service, f.project.id, (p) =>
+    ["completed_unverified", "execution_error"].includes(p.status),
+  );
+  assert.equal(
+    p.status,
+    "completed_unverified",
+    JSON.stringify(p.runs[0].error),
+  );
+  const r = p.runs[0];
+  assert.equal(r.counters.reviewRounds, 2);
+  assert.equal(r.counters.metaRefinements, 1);
+  assert.equal(r.refinementFailures.length, 1);
+  assert.equal(r.bestExperimentIds.length, 1);
+  assert.equal(r.metaDecision, "exhausted_previous_best_preserved");
+  assert.equal(p.audits.length, 4);
+  assert.equal(p.integrity, "unverified");
+  const exported = await f.command("export");
+  assert.equal(exported.integrity, "unverified");
+});
+
+test("worker evidence cannot overwrite controller journal or fabricate experiment receipts", async (t) => {
+  const { command } = await fixture(t);
+  await assert.rejects(
+    command("record", { path: "experiments/fake/receipt.json", content: "{}" }),
+    { code: "INVALID_INPUT" },
+  );
+  await assert.rejects(
+    command("record", { path: "exports/fake/manifest.json", content: "{}" }),
+    { code: "INVALID_INPUT" },
+  );
+});
+
+test("four bounded experiment rounds evolve from prior traces and preserve eight distinct attempts", async (t) => {
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      if (ctx.stage === "baseline") return trial(ctx, "Good", 0.5);
+      if (ctx.stage === "subset") return trial(ctx, "Bad", 0.4);
+      if (ctx.stage === "evolution") {
+        const n = ctx.snapshot.runs.at(-1).counters.experimentRounds;
+        return {
+          ideas: [
+            {
+              id: `evolved-${n}`,
+              hypothesis: "Combine observed failures",
+              mechanism: "Change parameter",
+              parents: [ctx.snapshot.ideas.find((i) => i.history.length).id],
+              novelty: {
+                score: 7,
+                rationale: "Different parameter",
+                references: [
+                  {
+                    title: "Reference A",
+                    url: "https://example.org/a",
+                    retrievedAt: "2026-11-02",
+                    artifact: "sources/paper.txt",
+                  },
+                  {
+                    title: "Reference B",
+                    url: "https://example.org/b",
+                    retrievedAt: "2026-11-02",
+                    artifact: "sources/paper.txt",
+                  },
+                ],
+              },
+            },
+          ],
+          evidence: ["sources/paper.txt"],
+        };
+      }
+      throw Error(ctx.stage);
+    },
+    { seedPoolSize: 8, maxExperimentRounds: 4, maxLimitationRounds: 1 },
+  );
+  // The configured eight-seed pool is intentionally an adaptation, not a paper constant.
+  await f.command("start");
+  const p = await waitFor(f.service, f.project.id, (p) =>
+    ["exhausted", "execution_error"].includes(p.status),
+  );
+  assert.equal(p.status, "exhausted", JSON.stringify(p.runs[0]?.error));
+  assert.equal(p.runs[0].counters.experimentRounds, 4);
+  assert.equal(p.ideas.filter((i) => i.history.length).length, 8);
+  assert.equal(p.ideas.filter((i) => i.origin === "evolved").length, 3);
+});
+
+// These synthetic receipts test only the deterministic pairing validator; real receipts
+// and their file/hash verification are exercised by the process/lifecycle tests above.
+test("full critic requires every benchmark/seed and refuses evaluator/data mismatch", async () => {
+  const { applyPacket } = await import("../src/controller.js");
+  const { hash } = await import("../src/store.js");
+  const protocol = {
+    dataset: "suite",
+    split: "test",
+    metrics: [{ name: "accuracy", direction: "maximize", tolerance: 0.01 }],
+    benchmarks: [
+      {
+        id: "a",
+        dataset: "A",
+        split: "test-A",
+        scopes: ["subset", "full"],
+        seeds: [1, 2],
+      },
+      { id: "b", dataset: "B", split: "test-B", scopes: ["full"], seeds: [1] },
+    ],
+  };
+  const inputs = {
+    code: [{ path: "model", sha256: "code" }],
+    evaluator: [{ path: "eval", sha256: "eval" }],
+    data: [{ path: "data", sha256: "data" }],
+  };
+  const baseline = protocol.benchmarks.flatMap((b) =>
+    b.seeds.map((seed) => ({
+      id: `base-${b.id}-${seed}`,
+      projectId: "p",
+      runId: "r",
+      stage: "baseline",
+      benchmarkId: b.id,
+      dataset: b.dataset,
+      split: b.split,
+      seed,
+      protocolHash: hash(protocol),
+      status: "completed",
+      exitCode: 0,
+      cleanupVerified: true,
+      inputsUnchanged: true,
+      inputs,
+      metrics: [{ name: "accuracy", direction: "maximize", value: 0.5 }],
+    })),
+  );
+  const candidates = baseline.map((e) => ({
+    ...structuredClone(e),
+    id: e.id.replace("base", "candidate"),
+    stage: "full",
+    ideaId: "i",
+    metrics: [{ name: "accuracy", direction: "maximize", value: 0.7 }],
+  }));
+  const state = {
+    id: "p",
+    activeRunId: "r",
+    stage: "full",
+    status: "running",
+    protocol,
+    policy: { maxSuccessfulIdeas: 4, maxExperimentRounds: 1 },
+    ideas: [{ id: "i", runId: "r", history: [] }],
+    experiments: [...baseline, ...candidates],
+    runs: [
+      {
+        id: "r",
+        currentIdeaId: "i",
+        engineering: 0,
+        queue: [],
+        counters: { experimentRounds: 1 },
+        baselineExperimentIds: baseline.map((e) => e.id),
+      },
+    ],
+    files: [],
+    stages: [],
+  };
+  const packet = {
+    verdict: "Good",
+    ideaId: "i",
+    rationale: "Paired heldout improvement",
+    experimentIds: candidates.map((e) => e.id),
+    evidence: [],
+  };
+  assert.throws(
+    () =>
+      applyPacket(structuredClone(state), {
+        ...packet,
+        experimentIds: [candidates[0].id],
+      }),
+    { code: "INVALID_PACKET" },
+  );
+  const changed = structuredClone(state);
+  changed.experiments.find(
+    (e) => e.id === candidates[0].id,
+  ).inputs.evaluator[0].sha256 = "changed";
+  assert.throws(() => applyPacket(changed, packet), { code: "INVALID_PACKET" });
+  const valid = structuredClone(state);
+  applyPacket(valid, packet);
+  assert.equal(valid.stage, "selection");
+  assert.equal(valid.ideas[0].history[0].comparisons.length, 3);
+  assert.equal(
+    valid.ideas[0].history[0].comparisons[2].baselineExperimentId,
+    "base-b-1",
+  );
+});
+
+test("audit dependencies become stale after code changes and unconfined specification cannot pass", async () => {
+  const { invalidate, validateAudit } = await import("../src/controller.js");
+  const p = {
+    id: "p",
+    activeRunId: "r",
+    files: [{ path: "review.md", sha256: "x" }],
+    experiments: [{ id: "e", integrityEligible: false }],
+    runs: [{ id: "r", bestExperimentIds: ["e"] }],
+    audits: [],
+    reviews: [],
+    manuscript: { claims: [] },
+  };
+  const a = validateAudit(p, {
+    dimension: "specification",
+    status: "pass",
+    engine: "model review",
+    evidence: ["review.md"],
+    checks: { enforcement: "isolated" },
+  });
+  assert.equal(a.status, "inconclusive");
+  invalidate(p, "code");
+  assert.equal(a.status, "stale");
+  assert.equal(p.downstreamStale.ablations, true);
+  assert.equal(p.integrity, "unverified");
+});
+
+test("binary source import preserves bytes and reports PDF extraction result without invented history", async (t) => {
+  const f = await fixture(t);
+  const pdf = Buffer.from("%PDF-1.4\ninvalid test PDF\n%%EOF\n");
+  await fs.writeFile(path.join(f.cwd, "paper.pdf"), pdf);
+  const p = await f.command("import", {
+    sources: [{ path: "paper.pdf", kind: "paper" }],
+  });
+  const artifact = await f.service.readArtifact(p.id, p.sources[0].artifact);
+  assert.equal(artifact.mime, "application/pdf");
+  assert.equal(artifact.encoding, "base64");
+  assert.deepEqual(Buffer.from(artifact.content, "base64"), pdf);
+  assert.ok(
+    ["failed", "unavailable", "completed", "empty"].includes(
+      p.sources[0].extraction.status,
+    ),
+  );
+  assert.equal(p.stages.length, 0);
+  assert.equal(p.ideas.length, 0);
+});
+
+test("historical artifact citations survive replacement and cannot read unrelated blobs", async (t) => {
+  const f = await fixture(t);
+  const first = await f.command("record", {
+    path: "notes/history.md",
+    content: "first version",
+  });
+  const saved = first.files.find((f) => f.path === "notes/history.md");
+  await f.command("record", {
+    path: "notes/history.md",
+    content: "second version",
+  });
+  assert.equal(
+    (await f.service.readArtifact(f.project.id, "notes/history.md")).content,
+    "second version",
+  );
+  assert.equal(
+    (
+      await f.service.readArtifact(f.project.id, "notes/history.md", {
+        hash: saved.sha256,
+        revision: first.revision,
+      })
+    ).content,
+    "first version",
+  );
+  await assert.rejects(
+    f.service.readArtifact(f.project.id, "notes/other.md", {
+      hash: saved.sha256,
+    }),
+    { code: "ARTIFACT_NOT_FOUND" },
+  );
+});
+
+test("critic format retry reuses executed receipts instead of rerunning code", async (t) => {
+  let implementationCalls = 0,
+    critiques = 0;
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      if (ctx.stage === "baseline") {
+        if (ctx.phase === "implement") implementationCalls++;
+        else {
+          critiques++;
+          if (critiques === 1) return { verdict: "malformed" };
+        }
+        return trial(ctx, "Good", 0.5);
+      }
+      return trial(ctx, "Bad", 0.4);
+    },
+    { maxLimitationRounds: 1, maxExperimentRounds: 1 },
+  );
+  await f.command("start");
+  const p = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "exhausted",
+  );
+  assert.equal(implementationCalls, 1);
+  assert.equal(critiques, 2);
+  assert.equal(p.experiments.filter((e) => e.stage === "baseline").length, 1);
+  assert.equal(p.runs[0].counters.experimentRounds, 1);
+});
+
+test("restart at pending critique resumes from saved execution without duplicate launch", async (t) => {
+  let entered;
+  const entering = new Promise((r) => (entered = r));
+  let release;
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      if (ctx.stage === "baseline" && ctx.phase === "critique") {
+        entered();
+        return new Promise((r) => {
+          release = () => r(trial(ctx, "Good", 0.5));
+          ctx.signal.addEventListener("abort", release, { once: true });
+        });
+      }
+      return trial(ctx, "Good", 0.5);
+    },
+    { maxLimitationRounds: 1, maxExperimentRounds: 1 },
+  );
+  await f.command("start");
+  await entering;
+  await f.service.dispose();
+  let implementations = 0;
+  const reopened = await createResearchService({
+    root: path.join(f.dir, "state"),
+    dispatch: async (ctx) => {
+      if (ctx.stage === "baseline" && ctx.phase === "implement")
+        implementations++;
+      if (ctx.stage === "baseline")
+        return {
+          verdict: "Good",
+          rationale: "Saved baseline receipt reviewed",
+          experimentIds: ctx.executionReceipts.map((e) => e.id),
+          evidence: ["sources/paper.txt"],
+        };
+      return new Promise((resolve) => {
+        ctx.signal.addEventListener("abort", () => resolve({}), { once: true });
+      });
+    },
+  });
+  t.after(() => reopened.dispose());
+  const before = await reopened.load(f.project.id);
+  assert.equal(before.status, "paused");
+  await reopened.command(before.id, {
+    action: "resume",
+    expectedRevision: before.revision,
+    idempotencyKey: "restart-resume",
+    sessionId: "session-bound",
+  });
+  await waitFor(reopened, before.id, (p) => p.stage === "subset");
+  const after = await reopened.load(before.id);
+  assert.equal(
+    after.experiments.filter((e) => e.stage === "baseline").length,
+    1,
+  );
+  assert.equal(implementations, 0);
+  await reopened.dispose();
+});
+
+test("valid PDF import produces a text sibling for research source grounding", async (t) => {
+  const f = await fixture(t);
+  const stream = "BT /F1 12 Tf 72 720 Td (A small sample limitation.) Tj ET";
+  const bodies = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let i = 0; i < bodies.length; i++) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${i + 1} 0 obj\n${bodies[i]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((n) => String(n).padStart(10, "0") + " 00000 n ")
+    .join(
+      "\n",
+    )}\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  await fs.writeFile(path.join(f.cwd, "valid.pdf"), pdf);
+  const p = await f.command("import", { sources: [{ path: "valid.pdf" }] });
+  assert.equal(p.sources[0].extraction.status, "completed");
+  assert.match(
+    (await f.service.readArtifact(p.id, p.sources[0].extraction.artifact))
+      .content,
+    /small sample limitation/,
+  );
+});
+
+test("explicit error recovery resumes saved critic and retains reproduced baseline and scientific counters", async (t) => {
+  let corrected = false;
+  const f = await scientificFixture(
+    t,
+    async (ctx) => {
+      if (ctx.stage === "baseline") return trial(ctx, "Good", 0.5);
+      if (ctx.stage === "subset") {
+        if (ctx.phase === "critique" && !corrected)
+          return { verdict: "invalid", rationale: "broken format" };
+        return trial(ctx, "Good", 0.75);
+      }
+      if (ctx.stage === "full") return trial(ctx, "Bad", 0.4);
+      throw Error(ctx.stage);
+    },
+    { maxLimitationRounds: 1, maxExperimentRounds: 1 },
+  );
+  await f.command("start");
+  const failed = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error",
+  );
+  const baseline = failed.experiments.find((e) => e.stage === "baseline").id;
+  assert.equal(failed.stage, "subset");
+  const runId = failed.activeRunId;
+  await f.command("record", {
+    path: "notes/correction.md",
+    content: "Corrected critic schema; reuse saved receipts.",
+  });
+  corrected = true;
+  await f.command("resume", { feedback: "Use the valid decision schema" });
+  const resumed = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "exhausted",
+  );
+  assert.equal(resumed.activeRunId, runId);
+  assert.equal(
+    resumed.experiments.filter((e) => e.stage === "baseline").length,
+    1,
+  );
+  assert.ok(resumed.experiments.some((e) => e.id === baseline));
+  assert.equal(resumed.runs[0].counters.experimentRounds, 1);
+  assert.equal(resumed.runs[0].resumeRequests.length, 1);
+});
