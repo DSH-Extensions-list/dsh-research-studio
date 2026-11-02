@@ -139,7 +139,12 @@ export function createDshAdapter(ctx, options = {}) {
   async function dispatchStage(request) {
     const bridge = ctx.get?.('conductorResearch') ?? ctx.conductorResearch;
     if (!bridge || bridge.version !== 1) throw new Error('Conductor Research bridge v1 is unavailable. Install the companion Conductor build; no direct-provider fallback is used.');
-    const agent = ctx.agents?.get(request.sessionId);
+    let agent = ctx.agents?.get(request.sessionId);
+    if (!agent) {
+      const resumed = await controller().resolveAgent(request.sessionId);
+      if (resumed.error) throw new Error(resumed.error.message ?? 'Could not resume the saved Research session');
+      agent = resumed.agent;
+    }
     if (!agent) throw new Error('Open the project Research conversation before starting a stage');
     const snapshot = JSON.stringify({ ...(request.snapshot ?? {}), idempotency: undefined });
     if (snapshot.length > 2_000_000) throw new Error('Research state exceeds stage handoff capacity; archive completed runs before continuing');

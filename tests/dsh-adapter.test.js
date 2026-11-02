@@ -48,3 +48,9 @@ test('native stream revision resets when an agent generation restarts',()=>{
  foldSessionEvent(s,{type:'assistant-stream',frame:{type:'chunk',attemptId:'new-agent',revision:2,index:0,chunk:{type:'text-delta',index:0,text:'new answer'}}});
  assert.equal(s.streamingText,'new answer');assert.equal(s.streamRevision,2);
 });
+
+test('starting a saved project resumes its native Research owner after host restart',async()=>{
+ const parent={id:'saved'};let resumed=0;
+ const adapter=createDshAdapter({agents:{get:()=>undefined},sessionController:{resolveAgent:async id=>{assert.equal(id,'saved');resumed++;return {agent:parent}}},conductorResearch:{version:1,runStage:async()=>({packet:{ok:true},model:{assigned:{provider:'test',model:'test'}}})}});
+ await adapter.dispatchStage({sessionId:'saved',stage:'protocol',prompt:'test',snapshot:{},signal:new AbortController().signal});assert.equal(resumed,1);await adapter.dispose();
+});
