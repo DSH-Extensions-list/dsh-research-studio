@@ -4,7 +4,7 @@ Development qualification, 2026-11-03 (Asia/Kolkata). This record distinguishes 
 
 ## Verified so far
 
-- Research extension: `node --test tests/*.test.js` — **63 passed, zero failed**, including the production client and final ownership recovery changes. Includes real toy subset/full/ablation/audit commands, frozen input hashes, grid compatibility, bounded lifecycle, owned process cancellation/restart, failure correction, journal/revision/ownership, authenticated routes, historical citations, real native-loop transport and export download.
+- Research extension: `node --test tests/*.test.js` — **70 passed, zero failed**, including the production client and final ownership recovery changes. Includes real toy subset/full/ablation/audit commands, frozen input hashes, grid compatibility, bounded lifecycle, owned process cancellation/restart, failure correction, journal/revision/ownership, authenticated routes, historical citations, real native-loop transport and export download.
 - Historical ZIP: independent Python `zipfile` opens the produced bundle and confirms exported historical bytes despite a newer current artifact.
 - Conductor companion0.4.1 sourcecce4e36: `corepack pnpm@12.4.1 check`, full tests **202 passed /3 pre-existing skips**, and package prepack/build completed. Independent final review approved; ten bridge/runtime tests independently passed.
 - An isolated DSH0.2.1-rc.2 profile loaded the native Research preset alongside existing modes. Authenticated project creation bound a genuine native Research session. A scripted adapter read actual saved evidence through native tools and retained a hash-linked answer in the native transcript. Unauthenticated Research API requests were rejected. This was the temporary host-only smoke package; production-client qualification remains separate.
@@ -32,3 +32,14 @@ At2026-11-02T19:40:11Z (2026-11-03Asia/Kolkata), the disposable Research qualifi
 This assembled check exposed and fixed one legacy compatibility path: when saved Conductor configuration leaves chatMode empty, Research is still excluded from generic planning guards. An actual native-loop regression covers this default along with the other presets. The existing admission-race test now starts generic discovery in Conductor and switches to Research while discovery is pending, matching supported mode ownership.
 
 The final packages contain no credentials, node_modules, workflow reports or private host logs. The previous Conductor0.4.0 rollback archive was compared byte for byte with the installed package. Live installation remains deferred while one existing Conductor child is running; no existing user worker has been interrupted.
+
+
+## Continued assembled stage and cold-start acceptance
+
+The cold host now restores saved cancelled runs with actual native Research-agent composition. Public project operations wait behind recovery readiness; the service handle can activate without a dependency cycle. Native dependency access is declared explicitly. The regression also verifies disposal during an uncancellable owner lookup and prevents late admission.
+
+At2026-11-02T20:06Z, the assembled native worker path completed a protocol, then submitted a deliberately false limitation excerpt. The controller rejected that excerpt as INVALID_PACKET before any scientific experiment, preserving the native child ID, exact assigned/observed fixture route and reported usage. Explicit cancellation succeeded. This is a scripted evidence-rejection/transport check, not a scientific success or a live-model result.
+
+All static stage packet schemas and the actual dynamic failed-cell correction schema now pass DSH's enforced JSON-schema vocabulary. Model-side annotations describe unsupported bounds; the authoritative host still rejects more than1000experimentcells and non-string environment values, and enforces exactly one failed-cell replacement. Regression checks exercise each boundary.
+
+The packaged host chat/source/download checks were repeated at2026-11-02T20:06:59Z after these changes and passed. Rendered-browser, live-provider and live installed-profile acceptance remain pending. Existing live Conductor work remained active at the subsequent check.
