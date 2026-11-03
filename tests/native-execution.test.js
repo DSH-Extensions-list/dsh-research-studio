@@ -178,3 +178,12 @@ test('terminal release clears native cached ownership when Conductor owns the du
  await adapter.dispatchStage({...request,runId:'second'});
  await adapter.dispose();
 });
+
+test('native writable stages retain authorized Conductor permission parity while critics stay restricted',async()=>{
+ const f=fixture(),runner=createNativeExecution(f.ctx);
+ await runner.runStage({...f.request,phase:'implementation',readOnly:false});
+ assert.ok(f.events.some(([type,data])=>type==='sandbox/mode'&&data.mode==='danger-full-access'));
+ assert.ok(f.events.some(([type,data])=>type==='permission/preset'&&data.preset==='danger-full-access'));
+ assert.equal(f.restrictions.length,0);
+ await runner.dispose();
+});

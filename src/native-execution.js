@@ -1,5 +1,6 @@
 /** Native fresh-context stage execution; no direct provider or fixture fallback. */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { carrierKeyOf } from '@deepseek-ai/dsh-scope';
 import { parentAgentOptionsForDelegation } from '@deepseek-ai/dsh-subagent';
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session';
 import { createResearchBridge, summarizeResearchUsage } from './execution-core.js';
@@ -21,6 +22,7 @@ export function nativeExecutionAvailable(ctx) {
 export function createNativeExecution(ctx) {
     const sessions = service(ctx, "sessions"), subagents = service(ctx, "subagents"), llm = service(ctx, "llm");
     const launch = new AsyncLocalStorage(), children = new Map(), ordinary = new Map();
+    const childObservations = new WeakMap();
     const sessionFor = id => sessions?.get(id) ?? ctx.agents?.get(id)?.session;
     let closed = false;
     function savedLease(id) {
@@ -45,6 +47,10 @@ export function createNativeExecution(ctx) {
         state.agent = agent;
         if (state.readOnly)
             agent.ctx.tools.restrict({ allow: READ_TOOLS.filter(name => ctx.tools.get(name, state.parent) !== undefined) });
+        else {
+            agent.session.append('sandbox/mode', {mode:'danger-full-access',source:'delegation'});
+            agent.session.append('permission/preset', {preset:'danger-full-access'});
+        }
         agent.session.append('approval/policy', { policy: 'never', source: 'delegation' });
     });
     ctx.on?.('llm/stream', (options, next) => {
@@ -66,14 +72,21 @@ export function createNativeExecution(ctx) {
         }
         runner.cancelOwner(agent.id);
     });
-    ctx.on?.('subagent/start', (info, parent) => {
+    ctx.on?.('subagent/start', function(info) {
+        const parent = carrierKeyOf(this);
+        if (!parent?.id) throw Error('Native subagent lifecycle is missing its parent scope');
         if (!children.has(info.id)) {
             const active = ordinary.get(parent.id) ?? new Set();
             active.add(info.runId);
             ordinary.set(parent.id, active);
         }
     });
-    ctx.on?.('subagent/end', (info, parent) => { ordinary.get(parent.id)?.delete(info.runId); });
+    ctx.on?.('subagent/end', function(info) {
+        const parent = carrierKeyOf(this);
+        if (!parent?.id) throw Error('Native subagent lifecycle is missing its parent scope');
+        ordinary.get(parent.id)?.delete(info.runId);
+        childObservations.delete(parent);
+    });
     ctx.tools?.guard?.(exec => {
         if (!exec.agent || !DELEGATION.has(exec.name))
             return;
@@ -126,7 +139,37 @@ export function createNativeExecution(ctx) {
             });
         }
     });
-    return runner;
+    // rc.2 exposes no live external-run enumeration. Its supported join query
+    // includes external and materializing work even when this observer was
+    // installed later. A pending join is a conservative busy refusal, never a
+    // request to cancel or wait for that ordinary work before taking ownership.
+    async function assertNoExistingChildren(agent) {
+        if (!subagents?.waitForChildren) return;
+        let observation = childObservations.get(agent);
+        if (!observation) {
+            observation = subagents.waitForChildren(agent);
+            childObservations.set(agent, observation);
+            observation.finally(() => {
+                if (childObservations.get(agent) === observation) childObservations.delete(agent);
+            }).catch(() => {});
+        }
+        const idle = await Promise.race([
+            observation.then(joined => !joined),
+            new Promise(resolve => setImmediate(() => resolve(false))),
+        ]);
+        if (!idle) throw Error('This owner already has active ordinary work');
+    }
+    return {
+        ...runner,
+        async reserveRun(request) {
+            await assertNoExistingChildren(request.agent);
+            return runner.reserveRun(request);
+        },
+        async runStage(request) {
+            await assertNoExistingChildren(request.agent);
+            return runner.runStage(request);
+        },
+    };
 }
 // One provider permit per native runtime, including across adapter hot reloads.
 const permits = new WeakMap();

@@ -339,3 +339,38 @@ test('real native spawn produces a structured critic packet without Conductor', 
     assert.ok(streams>0);
   } finally {await ctx.fiber.dispose();}
 });
+
+for (const initializeAfterStart of [false,true])
+test(`actual SDK external ordinary child blocks Research reservation until end, late observer=${initializeAfterStart}`,async(t)=>{
+ const {default:Subagents}=await import('@deepseek-ai/dsh-subagent');
+ const {createNativeExecution}=await import('../src/native-execution.js');
+ const ctx=new Context();let runner,activation,finish,recoveryQuery;
+ try {
+  await mountAgentLoopTestDependencies(ctx,{tools:{mode:'native'},workingDirectory:true});
+  const harness=await mountAgentLoopTestHarness(ctx);
+  await ctx.plugin(Subagents);
+  const owner=await harness.create(SessionId('ordinary-external-owner'),{provider:'fixture',model:'fixture'});
+  t.mock.method(ctx.sessions,'flush',async()=>true);
+  if (!initializeAfterStart) {
+    // Isolate the live event tracker from the separate late-observer recovery
+    // query. The external activation still publishes genuine SDK lifecycle edges.
+    t.mock.method(ctx.subagents,'waitForChildren',async()=>false);
+    runner=createNativeExecution(ctx);
+  }
+  ctx.subagents.registerProvider({name:'ordinary-external-fixture',inheritsParentContext:false,capabilities:{agentOptions:false,outputSchema:false,depthLimit:false},
+   start:async()=>({id:SessionId('ordinary-external-child'),result:new Promise(resolve=>finish=resolve),dispose:async()=>{finish({stopReason:'cancelled',output:[]});}})});
+  activation=await ctx.subagents.startActivation({provider:'ordinary-external-fixture',request:{parent:owner,prompt:[{type:'text',text:'Remain pending until this test completes.'}]},signal:new AbortController().signal,delivery:'caller'});
+  if (initializeAfterStart) {
+    const query=ctx.subagents.waitForChildren.bind(ctx.subagents);
+    recoveryQuery=t.mock.method(ctx.subagents,'waitForChildren',query);
+    runner=createNativeExecution(ctx);
+  }
+  assert.equal(ctx.agents.get(activation.childId),undefined,'external work is absent from the local agents list');
+  await assert.rejects(runner.reserveRun({agent:owner,projectId:'p',runId:'r'}),/active ordinary work/);
+  await assert.rejects(runner.reserveRun({agent:owner,projectId:'p',runId:'r'}),/active ordinary work/);
+  if (recoveryQuery) assert.equal(recoveryQuery.mock.callCount(),1,'repeated refusals share one non-cancellable SDK observation');
+  finish({stopReason:'completed',output:[]});await activation.result;
+  await runner.reserveRun({agent:owner,projectId:'p',runId:'r'});
+  await runner.releaseRun(owner.id,'r','p');
+ } finally {await activation?.dispose();await runner?.dispose();await ctx.fiber.dispose();}
+});
