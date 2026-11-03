@@ -623,3 +623,19 @@ test("adapter teardown stops waiting for an uncancellable owner lookup and ignor
   }
   assert.equal(reservations, 0);
 });
+
+test('stage and transport prompts require raw registered paths in packet evidence arrays',async()=>{
+ const {promptFor}=await import('../src/controller.js');
+ const project={activeRunId:'r',stage:'protocol',question:'Evidence contract',policy:{profile:'test'},runs:[{id:'r',counters:{}}]};
+ let handoff;
+ const adapter=createDshAdapter({agents:{get:()=>({id:'s'})},conductorResearch:{version:1,runStage:async request=>{handoff=request.prompt;return {packet:{ok:true}};}}},{executionBackend:'conductor'});
+ try {
+  await adapter.dispatchStage({sessionId:'s',stage:'protocol',prompt:'Execute',snapshot:{},signal:new AbortController().signal});
+  for(const prompt of [promptFor(project),handoff]) {
+   assert.match(prompt,/Each evidence array entry must be exactly a registered project-relative artifact path/);
+   assert.match(prompt,/notes\/protocol\.txt/);
+   assert.match(prompt,/Do not put Markdown, research: links, #L line fragments, narrative, hashes, revisions, or byte metadata in evidence arrays/);
+   assert.match(prompt,/separate prose fields/);
+  }
+ } finally {await adapter.dispose();}
+});

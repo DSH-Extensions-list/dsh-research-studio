@@ -1,5 +1,7 @@
 ## 0.3.1
 
+- Clarify that structured packet evidence arrays contain raw registered artifact paths, keeping rich citations in prose and preserving strict evidence validation.
+
 - Respect native scoped subagent lifecycle identities and refuse admission alongside existing ordinary external children, including work predating the Research observer.
 - Preserve authorized writable-stage permission parity with Conductor while keeping critics restricted.
 
