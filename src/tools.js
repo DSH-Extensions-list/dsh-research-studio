@@ -155,7 +155,7 @@ export function registerResearchTools(ctx, service) {
   register({
     name: "research_command",
     description:
-      "Apply a revisioned, idempotent research command: start, pause, resume, cancel, source_import, record, experiment, audit or export. Start only on the human's execution request. Ask-only questions do not authorize runs. Structured domain validation controls transitions.",
+      "Apply a revisioned, idempotent research command: start, pause, resume, cancel, source_import, record, experiment, audit or export. Start only on the human's execution request. Ask-only questions do not authorize runs. For authorized autonomous research, start with executionMode:autonomous and maxCellCorrections (0..5); routine stages, bounded corrections and final export then proceed without step-by-step human approval. Structured domain validation controls transitions.",
     parameters: {
       projectId: { type: "string" },
       command: { type: "json", required: true },

@@ -375,6 +375,26 @@ test("native factory renders project evidence and persistent chat without execut
   );
   assert.deepEqual(imported.command.sources, [{ path: "paper.pdf" }]);
   assert.equal(imported.command.expectedRevision, 1);
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Start run")
+      .click(),
+  );
+  assert.equal(
+    document.querySelector('[aria-label="Run behavior"]').value,
+    "autonomous",
+  );
+  await act(async () => {
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Start research")
+      .click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const startRequest = requests.find(
+    (x) => x.operation === "command" && x.command.action === "start",
+  );
+  assert.equal(startRequest.command.executionMode, "autonomous");
+  assert.equal(startRequest.command.maxCellCorrections, 2);
   await act(async () => evidenceRoute.click());
   const newProject = [...document.querySelectorAll("button")].find(
     (b) => b.textContent === "New project",

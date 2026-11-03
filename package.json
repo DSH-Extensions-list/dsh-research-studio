@@ -1,6 +1,6 @@
 {
   "name": "dsh-research-studio",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "Native Research mode and evidence-grounded workbench for DeepSeek Harness",
   "license": "MIT",
@@ -20,7 +20,9 @@
     "LICENSE",
     "NOTICE.md",
     "CHANGELOG.md",
-    "docs/acceptance.md"
+    "docs/acceptance.md",
+    "docs/domain-contract.md",
+    "docs/paper-coverage.md"
   ],
   "engines": {
     "node": ">=22.19",

@@ -23,3 +23,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+The bundled src/templates/iclr2025_conference.sty is the original ICLR 2025 conference template from https://github.com/ICLR/Master-Template/tree/master/iclr2025. The source credits Hugo Larochelle and the earlier NIPS style authors; its original comments are preserved. Research Studio records the source SHA-256 and documents local font/header adaptations in every render receipt. The template is not represented as original Research Studio code.

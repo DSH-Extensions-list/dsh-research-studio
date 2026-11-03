@@ -6,6 +6,24 @@ import path from "node:path";
 import { createResearchService } from "../src/service.js";
 import { assertObjectJsonSchema } from "@deepseek-ai/dsh-tools";
 
+const conferenceManuscript = `# A controlled toy method study
+
+## Abstract
+We evaluate a deliberately synthetic method with measured toy accuracy of 0.75.
+## Introduction
+This controlled fixture checks research workflow mechanics, not scientific novelty.
+## Method
+The proposed toy method uses a fixed threshold and records its executed code.
+## Experiments
+The declared toy inputs and evaluation split remain fixed for each comparison.
+## Results
+The synthetic toy method achieves measured accuracy of 0.75 in this fixture.
+## Conclusion
+These results qualify software mechanics and have no general scientific interpretation.
+## References
+No external works are cited in this controlled fixture.
+`;
+
 async function fixture(t, dispatch) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "research-domain-"));
   const cwd = path.join(dir, "work");
@@ -535,7 +553,7 @@ test("full lifecycle preserves best after failed refinement, bounds review, expo
         artifacts: [
           {
             path: "manuscript/draft.md",
-            content: "Accuracy is 0.75 in the toy setup.",
+            content: conferenceManuscript,
           },
           { path: "manuscript/method.js", content: "// model" },
         ],
@@ -560,6 +578,8 @@ test("full lifecycle preserves best after failed refinement, bounds review, expo
       };
     if (stage === "rebuttal")
       return {
+        bibliography: [],
+        claims: ctx.snapshot.manuscript.claims,
         artifact: "manuscript/draft.md",
         experiments: [toyExperiment(0.75)],
         experimentIds: ["$new"],
@@ -619,6 +639,26 @@ test("full lifecycle preserves best after failed refinement, bounds review, expo
   assert.equal(r.metaDecision, "exhausted_previous_best_preserved");
   assert.equal(p.audits.length, 4);
   assert.equal(p.integrity, "unverified");
+  assert.equal(p.exports.length, 1);
+  const automaticManifest = JSON.parse(
+    (await f.service.readArtifact(p.id, p.exports[0].path)).content,
+  );
+  assert.ok(
+    automaticManifest.files.some((file) => file.path === "manuscript/draft.md"),
+  );
+  assert.equal(p.manuscript.formatting.status, "rendered");
+  assert.ok(
+    automaticManifest.files.some(
+      (file) => file.path === "manuscript/conference.pdf",
+    ),
+  );
+  assert.ok(r.selectedCode?.manifestPath);
+  assert.ok(
+    automaticManifest.files.some(
+      (file) => file.path === r.selectedCode.manifestPath,
+    ),
+  );
+  assert.equal(automaticManifest.integrity, "unverified");
   const receipt = p.experiments.find((e) => e.stage === "full");
   await assert.rejects(
     f.command("record", {
@@ -1336,11 +1376,20 @@ test("automatic isolated audit executes typed reruns before reporting current in
     auditCritiques = 0;
   const f = await scientificFixture(
     t,
-    async (ctx) => {
+    async (ctx, fixtureData) => {
       const r = ctx.snapshot.runs.at(-1);
-      if (ctx.stage === "baseline") return trial(ctx, "Good", 0.5);
-      if (["subset", "full"].includes(ctx.stage))
-        return trial(ctx, "Good", 0.75);
+      if (["baseline", "subset", "full"].includes(ctx.stage)) {
+        const score = ctx.stage === "baseline" ? 0.5 : 0.75;
+        if (ctx.phase !== "critique")
+          await fs.writeFile(
+            path.join(fixtureData.cwd, "code.js"),
+            `console.log(JSON.stringify({accuracy:${score}}))`,
+          );
+        const packet = trial(ctx, "Good", score);
+        if (packet.experiments)
+          packet.experiments[0].argv = [process.execPath, "code.js"];
+        return packet;
+      }
       if (ctx.stage === "selection")
         return {
           ideaId: ctx.snapshot.ideas.find((i) => i.status === "successful").id,
@@ -1363,7 +1412,7 @@ test("automatic isolated audit executes typed reruns before reporting current in
       if (ctx.stage === "draft")
         return {
           artifacts: [
-            { path: "manuscript/audited.md", content: "Toy accuracy is 0.75." },
+            { path: "manuscript/audited.md", content: conferenceManuscript },
           ],
           artifact: "manuscript/audited.md",
           bibliography: [],
@@ -1387,6 +1436,10 @@ test("automatic isolated audit executes typed reruns before reporting current in
       if (ctx.stage === "audit") {
         if (ctx.phase !== "critique") {
           auditImplementations++;
+          await fs.writeFile(
+            path.join(fixtureData.cwd, "code.js"),
+            "console.log(JSON.stringify({accuracy:0.01}))",
+          );
           return {
             artifacts: [
               {
@@ -1396,7 +1449,11 @@ test("automatic isolated audit executes typed reruns before reporting current in
               },
             ],
             experiments: [
-              { ...toyExperiment(0.75), stage: "reproduction" },
+              {
+                ...toyExperiment(0.75),
+                argv: [process.execPath, "code.js"],
+                stage: "reproduction",
+              },
               {
                 ...toyExperiment(0.75),
                 stage: "specification",
@@ -1473,6 +1530,11 @@ test("automatic isolated audit executes typed reruns before reporting current in
   );
   assert.equal(auditImplementations, 1);
   assert.equal(auditCritiques, 1);
+  assert.match(await fs.readFile(path.join(f.cwd, "code.js"), "utf8"), /0.01/);
+  assert.equal(
+    p.experiments.find((e) => e.stage === "reproduction").metrics[0].value,
+    0.75,
+  );
   assert.equal(p.audits.filter((a) => a.status === "pass").length, 4);
   assert.equal((await f.command("export")).integrity, "passed");
   await f.command("record", {
@@ -1704,6 +1766,7 @@ test("authorized failed-cell correction preserves successful matrix work and rep
         maxExperimentRounds: 1,
         maxExecutionRetries: 1,
         maxOutputBytes: 256,
+        executionMode: "manual",
       },
     );
     await f.command("start");
@@ -1766,6 +1829,116 @@ test("authorized failed-cell correction preserves successful matrix work and rep
     );
     assert.equal(done.runs[0].resumeRequests.at(-1).retryFailed, true);
   }
+});
+
+test("autonomous matrix correction is bounded and retains successful receipts", async (t) => {
+  for (const shouldRecover of [true, false]) {
+    let corrections = 0;
+    const f = await scientificFixture(
+      t,
+      async (ctx) => {
+        if (ctx.stage === "baseline" && ctx.phase === "implement")
+          return {
+            experiments: [
+              toyExperiment(0.5),
+              {
+                ...toyExperiment(0.5),
+                argv: [process.execPath, "-e", "process.exit(1)"],
+              },
+            ],
+            evidence: [],
+          };
+        if (ctx.stage === "baseline" && ctx.phase === "correct") {
+          corrections++;
+          assert.equal(ctx.correctionContext.failedCells[0].index, 1);
+          assert.equal(ctx.correctionContext.successfulCells.length, 1);
+          return {
+            experiments: [
+              shouldRecover
+                ? toyExperiment(0.5)
+                : {
+                    ...toyExperiment(0.5),
+                    argv: [process.execPath, "-e", "process.exit(1)"],
+                  },
+            ],
+          };
+        }
+        return trial(ctx, ctx.stage === "baseline" ? "Good" : "Bad", 0.5);
+      },
+      { maxLimitationRounds: 1, maxExperimentRounds: 1, maxCellCorrections: 2 },
+    );
+    assert.equal(f.project.policy.executionMode, "autonomous");
+    await f.command("start");
+    const result = await waitFor(f.service, f.project.id, (p) =>
+      ["exhausted", "execution_error"].includes(p.status),
+    );
+    assert.equal(
+      result.status,
+      shouldRecover ? "exhausted" : "execution_error",
+    );
+    assert.equal(corrections, shouldRecover ? 1 : 2);
+    const matrix = shouldRecover
+      ? result.runs[0].matrixHistory.find((m) => m.stage === "baseline")
+      : result.runs[0].pendingMatrix;
+    assert.equal(matrix.failureHistory.length, shouldRecover ? 1 : 3);
+    assert.equal(
+      result.experiments.filter(
+        (e) => e.stage === "baseline" && e.status === "completed",
+      ).length,
+      shouldRecover ? 2 : 1,
+    );
+    assert.equal(matrix.correctionAttempts[1], corrections);
+    assert.equal(result.runs[0].resumeRequests?.length ?? 0, 0);
+    await f.service.dispose();
+    const reopened = await createResearchService({
+      root: path.join(f.dir, "state"),
+      dispatch: async () => ({}),
+    });
+    t.after(() => reopened.dispose());
+    const saved = await reopened.load(f.project.id);
+    assert.equal(saved.policy.executionMode, "autonomous");
+    const savedMatrix = shouldRecover
+      ? saved.runs[0].matrixHistory.find((m) => m.stage === "baseline")
+      : saved.runs[0].pendingMatrix;
+    assert.equal(savedMatrix.correctionAttempts[1], corrections);
+    assert.equal(
+      savedMatrix.failureHistory.length,
+      matrix.failureHistory.length,
+    );
+    await reopened.dispose();
+  }
+});
+
+test("start accepts a validated autonomy policy for a new run without changing prior run policy", async (t) => {
+  const f = await scientificFixture(
+    t,
+    async () => {
+      throw Error("fixture failure");
+    },
+    { executionMode: "manual", maxExecutionRetries: 0 },
+  );
+  await f.command("start");
+  const first = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error",
+  );
+  assert.equal(first.runs[0].policy.executionMode, "manual");
+  await assert.rejects(f.command("start", { executionMode: "unbounded" }), {
+    code: "INVALID_INPUT",
+  });
+  await f.command("start", {
+    executionMode: "autonomous",
+    maxCellCorrections: 1,
+  });
+  const second = await waitFor(
+    f.service,
+    f.project.id,
+    (p) => p.status === "execution_error" && p.runs.length === 2,
+  );
+  assert.equal(second.runs[0].policy.executionMode, "manual");
+  assert.equal(second.runs[1].policy.executionMode, "autonomous");
+  assert.equal(second.runs[1].policy.maxCellCorrections, 1);
 });
 
 test("explicit cancel terminates a recoverable execution error without resuming scientific work", async (t) => {

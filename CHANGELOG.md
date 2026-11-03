@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Use native DSH corner radii for rounded workspace panes, source previews, controls and conversation surfaces.
+- Add autonomous run behavior with bounded persisted failed-cell correction and automatic final exports; retain manual recovery for saved legacy policies and an explicit manual option.
+- Add independent limitation and novelty critiques, regression-aware comparisons and revised manuscript claim validation.
+- Preserve selected declared code in verified snapshots and reproduce from frozen inputs without overwriting the working directory.
+
 ## 0.1.1
 
 - Refine the Research Studio workbench around PolarisGo's demonstrated evidence/report/assistant layout.

@@ -16,7 +16,7 @@ Import accepts a relative path to an existing text or PDF file under the project
 
 ## Installation and runtime
 
-This Linux build targets Node22.19+ and DSH0.2.1-rc.2 (`>=0.2.1-rc.2 <0.2.2`). Install the companion `dsh-conductor`0.4.1 package and then `dsh-research-studio`0.1.1 through DSH's extension/plugin manager, using the supplied local tarballs. The plugin manager keeps native SDK peers owned by the host, preserving the Session class identity used by durable lease records. Conductor's Research bridgev1 is required for execution; the extension does not fall back to a direct provider or create a second worker pool. Install or replace Conductor only when its affected sessions and children are idle. Preserve the previous profile and package for rollback.
+This Linux build targets Node22.19+ and DSH0.2.1-rc.2 (`>=0.2.1-rc.2 <0.2.2`). Install the companion `dsh-conductor`0.4.2 package and then `dsh-research-studio`0.2.0 through DSH's extension/plugin manager, using the supplied local tarballs. The plugin manager keeps native SDK peers owned by the host, preserving the Session class identity used by durable lease records. Conductor's Research bridgev1 is required for execution; the extension does not fall back to a direct provider or create a second worker pool. Install or replace Conductor only when its affected sessions and children are idle. Preserve the previous profile and package for rollback.
 
 The bundle adds a Research preset and sidebar entry. Existing modes and saved Conductor settings remain in place. Default worker/reviewer overrides are blank, so stages reuse Conductor's saved role routes and policies, including DeepSeek Flash maximum reasoning and the existing exclusions. Native DSH routes carry structured stage packets; the official Muse CLI remains available for ordinary Conductor graphs but is not a Research packet transport in this version.
 
@@ -33,3 +33,12 @@ See [fidelity and acceptance](docs/acceptance.md), [domain contract](docs/domain
 ## Development
 
 Run `npm run check` for syntax plus the domain, process, native adapter, API, export and actual-factory DOM regressions. The native DSH development packages and React/jsdom dev dependencies must be available. Pack with the normal package manager after checks. The separate Conductor source requires its own TypeScript, test and build checks. No test needs a paid model by default; any live-provider qualification is recorded separately.
+
+
+## Autonomous runs and conference output
+
+New projects default to autonomous research. Starting an existing project can explicitly select Autonomous and a bounded automatic repair count (0–5 per failed experiment cell). After that initial execution request, the controller advances ordinary stages, independent reviews, bounded corrections and final export without repeated human approval. Successful cells are preserved. Pause/cancel remain available; exhausted limits or uncertain process ownership stop honestly. Historical run policies are retained.
+
+Autonomous seed generation is incremental and preserves accepted ideas/review provenance across retry and restart. Revised manuscripts refresh bibliography and empirical claim mappings. Selected declared code is snapshotted, and reproduction uses frozen declared inputs in a separate owned workspace. An export is not proof that undeclared dependencies or a complete portable environment were captured.
+
+Conference PDF generation uses the bundled, hash-pinned official ICLR 2025 style with recorded font/header adaptations. The renderer requires Pandoc and pdfLaTeX on the host, supports a restricted math vocabulary, Markdown tables and registered PNG/JPEG figures, and never labels output as accepted or submitted. Source, TeX, PDF, figures and rendering receipts are included when rendering succeeds. Missing tools or unsupported inputs produce an explicit unavailable/rejected status; a PDF is never fabricated.

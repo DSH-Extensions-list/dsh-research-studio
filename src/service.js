@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { renderConferenceManuscript } from "./manuscript.js";
 const execFileAsync = promisify(execFile);
 const mimeFor = (file) =>
   ({
@@ -99,6 +100,138 @@ function correctionRequired(message) {
     requiresCorrection: true,
   });
 }
+/** Check authoring source structure; this does not claim PDF or venue acceptance. */
+export function validateConferenceManuscript(content) {
+  if (typeof content !== "string")
+    fail("INVALID_MANUSCRIPT", "Manuscript must be text");
+  const headings = [...content.matchAll(/^#{1,3}\s+(.+?)\s*$/gm)];
+  if (
+    !headings.length ||
+    !/^#\s/.test(headings[0][0]) ||
+    headings[0][1].trim().length < 5
+  )
+    fail(
+      "INVALID_MANUSCRIPT",
+      "Manuscript needs a descriptive level-one title",
+    );
+  const sections = [
+    ["abstract", /^(?:\d+[. ]*)?abstract\b/i],
+    ["introduction", /^(?:\d+[. ]*)?introduction\b/i],
+    ["method", /^(?:\d+[. ]*)?(?:method|methodology|approach)\b/i],
+    [
+      "experiments",
+      /^(?:\d+[. ]*)?(?:experiments?|experimental setup|evaluation)\b/i,
+    ],
+    ["results", /^(?:\d+[. ]*)?results?\b/i],
+    ["conclusion", /^(?:\d+[. ]*)?conclusions?\b/i],
+    ["references", /^(?:\d+[. ]*)?(?:references|bibliography)\b/i],
+  ];
+  for (const [name, pattern] of sections) {
+    const index = headings.findIndex((h) => pattern.test(h[1].trim()));
+    if (index < 0)
+      fail("INVALID_MANUSCRIPT", `Manuscript needs a ${name} section`);
+    const body = content
+      .slice(
+        headings[index].index + headings[index][0].length,
+        headings[index + 1]?.index ?? content.length,
+      )
+      .trim();
+    if (body.length < (name === "references" ? 4 : 20))
+      fail(
+        "INVALID_MANUSCRIPT",
+        `Manuscript ${name} section lacks substantive text`,
+      );
+  }
+}
+
+/** Read selected code only from frozen receipt inputs, checking every source hash. */
+export async function selectedCodeSnapshot(root, receipts) {
+  const files = new Map();
+  if (!receipts.length)
+    fail("INVALID_STATE", "Selected method has no receipts");
+  for (const receipt of receipts) {
+    if (!Array.isArray(receipt.inputs?.code) || !receipt.inputs.code.length)
+      fail(
+        "INVALID_STATE",
+        `Selected receipt ${receipt.id} has no frozen code inputs`,
+      );
+    for (const entry of receipt.inputs.code) {
+      const relative = canonicalPath(entry.path);
+      const frozen = `experiments/${identifier(receipt.id)}/inputs/${relative}`;
+      if (receipt.artifactHashes?.[frozen] !== entry.sha256)
+        fail(
+          "ARTIFACT_TAMPERED",
+          `Frozen code is not bound to receipt: ${relative}`,
+        );
+      let content;
+      try {
+        content = await fs.readFile(await safePath(root, frozen));
+      } catch {
+        fail("ARTIFACT_TAMPERED", `Frozen selected code missing: ${relative}`);
+      }
+      if (hash(content) !== entry.sha256)
+        fail("ARTIFACT_TAMPERED", `Frozen selected code changed: ${relative}`);
+      if (files.has(relative) && files.get(relative).sha256 !== entry.sha256)
+        fail(
+          "INVALID_STATE",
+          `Selected receipts disagree on code: ${relative}`,
+        );
+      files.set(relative, { path: relative, sha256: entry.sha256, content });
+    }
+  }
+  return [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Rebuild a private execution directory from all declared frozen receipt inputs. */
+export async function prepareReproductionWorkspace(root, receipt) {
+  const cwd = await safePath(root, `.reproduction-workspaces/${randomUUID()}`, {
+    allowMissing: true,
+  });
+  await fs.mkdir(cwd, { recursive: true, mode: 0o700 });
+  const inputs = {};
+  for (const [kind, records] of Object.entries(receipt.inputs ?? {})) {
+    if (
+      !["code", "evaluator", "data"].includes(kind) ||
+      !Array.isArray(records)
+    )
+      fail("INVALID_STATE", "Invalid selected receipt input records");
+    inputs[kind] = [];
+    for (const record of records) {
+      const relative = canonicalPath(record.path);
+      const source = `experiments/${identifier(receipt.id)}/inputs/${relative}`;
+      if (receipt.artifactHashes?.[source] !== record.sha256)
+        fail(
+          "ARTIFACT_TAMPERED",
+          `Frozen input is not bound to selected receipt: ${relative}`,
+        );
+      let bytes;
+      try {
+        bytes = await fs.readFile(await safePath(root, source));
+      } catch {
+        fail("ARTIFACT_TAMPERED", `Frozen selected input missing: ${relative}`);
+      }
+      if (hash(bytes) !== record.sha256)
+        fail("ARTIFACT_TAMPERED", `Frozen selected input changed: ${relative}`);
+      const dest = await safePath(cwd, relative, { allowMissing: true });
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      try {
+        await fs.writeFile(dest, bytes, { flag: "wx", mode: 0o600 });
+      } catch (error) {
+        if (
+          error.code !== "EEXIST" ||
+          hash(await fs.readFile(dest)) !== record.sha256
+        )
+          throw error;
+      }
+      inputs[kind].push(relative);
+    }
+  }
+  for (const kind of ["code", "evaluator", "data"])
+    if (!inputs[kind]?.length)
+      fail("INVALID_STATE", `Selected receipt lacks ${kind} inputs`);
+  return { cwd, inputs };
+}
+
 export async function createResearchService({ root, dispatch, onChange } = {}) {
   text(root, "root");
   const store = await createStore(root);
@@ -140,7 +273,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       fail("INVALID_INPUT", "Artifact exceeds size limit");
     if (
       !internal &&
-      /^(research\.json|events\.jsonl|\.research-lock|experiments|exports|\.artifacts)(\/|$)/.test(
+      /^(research\.json|events\.jsonl|\.research-lock|experiments|exports|selected-code|\.reproduction-workspaces|\.artifacts)(\/|$)/.test(
         relative,
       )
     )
@@ -256,18 +389,67 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         "Experiment benchmarkId must be declared in frozen protocol",
       );
     const subject = executionSubject(p, stage);
+    let executionCwd = spec.cwd ? await safePath(p.cwd, spec.cwd) : p.cwd;
+    let executionRoot = p.cwd,
+      executionInputs = spec.inputs ?? {};
+    let executionArgv = spec.argv,
+      executionEnv = spec.env ?? {};
+    let reproductionWorkspace;
+    if (
+      p.policy.executionMode === "autonomous" &&
+      p.stage === "audit" &&
+      stage === "reproduction"
+    ) {
+      const matches = activeRun(p)
+        .bestExperimentIds.map((id) => p.experiments.find((e) => e.id === id))
+        .filter(
+          (e) =>
+            e &&
+            e.benchmarkId === (benchmark?.id ?? "default") &&
+            e.seed === (spec.seed ?? null),
+        );
+      if (matches.length !== 1)
+        fail(
+          "INVALID_STATE",
+          "Reproduction must match exactly one selected benchmark and seed",
+        );
+      const original = matches[0];
+      if (
+        spec.cwd ||
+        hash(spec.argv) !== hash(original.argv) ||
+        hash(spec.env ?? {}) !== hash(original.environment ?? {})
+      )
+        fail(
+          "UNSUPPORTED_REPRODUCTION",
+          "Reproduction must use the selected receipt's exact argv and environment, without a cwd override",
+        );
+      if (
+        [...original.argv, ...Object.values(original.environment ?? {})].some(
+          (value) => typeof value === "string" && value.includes(p.cwd),
+        )
+      )
+        fail(
+          "UNSUPPORTED_REPRODUCTION",
+          "Selected command references the original absolute cwd; frozen workspace replay is unsupported",
+        );
+      reproductionWorkspace = await prepareReproductionWorkspace(dir, original);
+      executionCwd = executionRoot = reproductionWorkspace.cwd;
+      executionInputs = reproductionWorkspace.inputs;
+      executionArgv = original.argv;
+      executionEnv = original.environment ?? {};
+    }
     const receipt = await runExperiment({
-      cwd: spec.cwd ? await safePath(p.cwd, spec.cwd) : p.cwd,
-      authorizedCwd: p.cwd,
+      cwd: executionCwd,
+      authorizedCwd: executionRoot,
       artifactRoot: dir,
-      argv: spec.argv,
-      inputs: spec.inputs ?? {},
+      argv: executionArgv,
+      inputs: executionInputs,
       metrics: p.protocol?.metrics ?? [],
       benchmarkId: benchmark?.id ?? "default",
       dataset: benchmark?.dataset ?? null,
       split: benchmark?.split ?? null,
       seed: spec.seed ?? null,
-      env: spec.env ?? {},
+      env: executionEnv,
       protocolHash: p.protocol ? hash(p.protocol) : null,
       isolation: p.policy.isolation,
       stage,
@@ -310,6 +492,8 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         );
       },
     });
+    if (reproductionWorkspace && receipt.cleanupVerified)
+      await fs.rm(reproductionWorkspace.cwd, { recursive: true, force: true });
     await mutate(
       p.id,
       async (current) => {
@@ -348,7 +532,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               at: stamp(),
               error: {
                 code: "EXPERIMENT_EXECUTION_ERROR",
-                message: `Cell ${matrix.index} produced ${receipt.status}; explicit retryFailed correction is required`,
+                message: `Cell ${matrix.index} produced ${receipt.status}; correction is required`,
               },
             };
             pending.failedCell = failure;
@@ -517,7 +701,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
       correctionContext: context,
       prompt:
         promptFor(p) +
-        "\nExplicit retryFailed authorization permits correction of failed cells only. Return experiments in exactly the same order as correctionContext.failedCells, one replacement for each failed cell. Do not reschedule successful cells. Successful receipts remain frozen. Correct execution argv/code with worker tools as needed. Correction context: " +
+        "\nThe saved run authorization permits correction of failed cells only. Return experiments in exactly the same order as correctionContext.failedCells, one replacement for each failed cell. Do not reschedule successful cells. Successful receipts remain frozen. Correct execution argv/code with worker tools as needed. Correction context: " +
         JSON.stringify(context),
       requirements:
         "{experiments:[one replacement spec per correctionContext.failedCells entry],artifacts?:[{path,content,kind?,encoding?}]}",
@@ -601,6 +785,112 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
     );
     return activeRun(await store.load(p.id)).pendingMatrix;
   }
+  async function exportBundle(p) {
+    await validateFiles(p);
+    const deps = dependencies(p);
+    for (const a of p.audits)
+      if (a.status === "pass" && hash(a.dependencies) !== hash(deps)) {
+        a.previousStatus = a.status;
+        a.status = "stale";
+      }
+    const reports = AUDIT_DIMENSIONS.map((d) =>
+      p.audits.filter((a) => a.dimension === d).at(-1),
+    );
+    p.integrity = reports.every(
+      (a) => a?.status === "pass" && hash(a.dependencies) === hash(deps),
+    )
+      ? "passed"
+      : "unverified";
+    const exportId = randomUUID();
+    const exportPath = `exports/${exportId}/manifest.json`;
+    const files = [];
+    const dir = await store.projectRoot(p.id);
+    for (const f of p.files.filter((f) => !f.path.startsWith("exports/"))) {
+      const copyPath = `exports/${exportId}/files/${f.path}`;
+      const bytes = await fs.readFile(await safePath(dir, f.path));
+      await artifact(p, copyPath, bytes, "export", true);
+      files.push({
+        path: f.path,
+        bundlePath: copyPath,
+        sha256: f.sha256,
+        bytes: bytes.length,
+      });
+    }
+    const manifest = {
+      schemaVersion: 1,
+      projectId: p.id,
+      revision: p.revision,
+      runId: p.activeRunId,
+      createdAt: stamp(),
+      profile: p.policy.profile,
+      policy: p.policy,
+      counters: p.activeRunId ? activeRun(p).counters : null,
+      integrity: p.integrity,
+      dependencies: deps,
+      files,
+      snapshot: { ...clone(p), idempotency: {} },
+    };
+    await artifact(
+      p,
+      exportPath,
+      JSON.stringify(manifest, null, 2),
+      "export",
+      true,
+    );
+    p.exports.push({
+      id: exportId,
+      path: exportPath,
+      sha256: hash(JSON.stringify(manifest, null, 2)),
+      revision: p.revision + 1,
+      integrity: p.integrity,
+    });
+  }
+  async function materializeSelectedCode(p) {
+    const r = activeRun(p);
+    const receipts = r.bestExperimentIds.map((id) =>
+      p.experiments.find((e) => e.id === id),
+    );
+    if (receipts.some((e) => !e))
+      fail("INVALID_STATE", "Selected receipt missing");
+    const root = await store.projectRoot(p.id);
+    const files = await selectedCodeSnapshot(root, receipts);
+    const key = hash({
+      ids: r.bestExperimentIds,
+      files: files.map((f) => [f.path, f.sha256]),
+    });
+    const base = `selected-code/${r.id}/${key}`;
+    const entries = [];
+    for (const file of files) {
+      const target = `${base}/files/${file.path}`;
+      await artifact(p, target, file.content, "selected-code", true);
+      entries.push({
+        path: file.path,
+        snapshotPath: target,
+        sha256: file.sha256,
+      });
+    }
+    const manifestPath = `${base}/manifest.json`;
+    await artifact(
+      p,
+      manifestPath,
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          experimentIds: r.bestExperimentIds,
+          files: entries,
+        },
+        null,
+        2,
+      ),
+      "selected-code",
+      true,
+    );
+    r.selectedCode = {
+      manifestPath,
+      experimentIds: [...r.bestExperimentIds],
+      files: entries,
+    };
+  }
   async function drive(id, signal) {
     while (!signal.aborted && !disposed) {
       let p = await store.load(id);
@@ -635,41 +925,66 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           throw correctionRequired(
             "A failed matrix cell requires resume {retryFailed:true} before correction",
           );
+        const savedSeedPool =
+          stage === "seeds" && p.policy.executionMode === "autonomous"
+            ? activeRun(p).pendingSeedPool
+            : null;
         result =
-          pending?.stage === stage
-            ? pending.proposal
-            : matrix?.stage === stage
-              ? matrix.proposal
-              : await dispatchStage({
-                  projectId: id,
-                  runId,
-                  stage,
-                  prompt: promptFor(p),
-                  requirements: STAGE_SCHEMAS[stage],
-                  packetSchema: CRITIC_STAGES.has(stage)
-                    ? {
-                        type: "object",
-                        properties: {
-                          experiments:
-                            stagePacketSchema(stage).properties.experiments,
-                          artifacts:
-                            stagePacketSchema(stage).properties.artifacts,
-                        },
-                        required: ["experiments"],
-                        additionalProperties: true,
-                      }
-                    : stagePacketSchema(stage),
-                  signal,
-                  sessionId: p.sessionId,
-                  snapshot: clone(p),
-                  projectRoot: await store.projectRoot(id),
-                  phase: CRITIC_STAGES.has(stage) ? "implement" : "stage",
-                });
+          savedSeedPool?.accepted?.length >= p.policy.seedPoolSize
+            ? {
+                ideas: savedSeedPool.accepted,
+                evidence: savedSeedPool.evidence ?? [],
+              }
+            : savedSeedPool?.pendingProposal
+              ? savedSeedPool.pendingProposal
+              : pending?.stage === stage
+                ? pending.proposal
+                : matrix?.stage === stage
+                  ? matrix.proposal
+                  : await dispatchStage({
+                      projectId: id,
+                      runId,
+                      stage,
+                      prompt:
+                        promptFor(p) +
+                        (stage === "seeds" &&
+                        p.policy.executionMode === "autonomous"
+                          ? "\nGenerate one distinct new seed idea; the saved pendingSeedPool.accepted contains ideas already reviewed. Supply saved reference evidence; an independent checker will score it."
+                          : "") +
+                        (stage === "audit" &&
+                        p.policy.executionMode === "autonomous"
+                          ? "\nFor reproduction, request exactly the selected receipt argv, environment, benchmarkId and seed; the host runs it with all declared frozen inputs in a project-owned workspace. Absolute references to the original cwd and cwd overrides are unsupported. Specification checks retain their separate execution policy."
+                          : ""),
+                      requirements: STAGE_SCHEMAS[stage],
+                      packetSchema: CRITIC_STAGES.has(stage)
+                        ? {
+                            type: "object",
+                            properties: {
+                              experiments:
+                                stagePacketSchema(stage).properties.experiments,
+                              artifacts:
+                                stagePacketSchema(stage).properties.artifacts,
+                            },
+                            required: ["experiments"],
+                            additionalProperties: true,
+                          }
+                        : stagePacketSchema(stage),
+                      signal,
+                      sessionId: p.sessionId,
+                      snapshot: clone(p),
+                      projectRoot: await store.projectRoot(id),
+                      phase: CRITIC_STAGES.has(stage) ? "implement" : "stage",
+                    });
         if (signal.aborted) break;
         if (!result || typeof result !== "object")
           fail("INVALID_PACKET", "Stage packet must be an object");
         const newIds = [...(pending?.receiptIds ?? matrix?.receiptIds ?? [])];
-        if (!pending && !matrix && result.artifacts) {
+        if (
+          !pending &&
+          !matrix &&
+          !savedSeedPool?.pendingProposal &&
+          result.artifacts
+        ) {
           if (
             !Array.isArray(result.artifacts) ||
             result.artifacts.length > 1000
@@ -824,6 +1139,256 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
           return value;
         }
         result = resolveNew(result);
+        if (stage === "seeds" && p.policy.executionMode === "autonomous") {
+          let proposal = result;
+          while (true) {
+            let fresh = await store.load(id);
+            let pool = activeRun(fresh).pendingSeedPool;
+            if ((pool?.accepted?.length ?? 0) >= fresh.policy.seedPoolSize) {
+              result = { ideas: pool.accepted, evidence: pool.evidence ?? [] };
+              break;
+            }
+            if (!pool?.pendingProposal) {
+              const accepted = pool?.accepted ?? [];
+              const candidate = proposal?.ideas?.find(
+                (item) =>
+                  item &&
+                  !accepted.some((existing) => existing.id === item.id) &&
+                  !fresh.ideas.some((existing) => existing.id === item.id),
+              );
+              if (!candidate)
+                fail(
+                  "INVALID_PACKET",
+                  "Seed generator must propose a new distinct idea",
+                );
+              const one = { ...proposal, ideas: [candidate] };
+              await mutate(
+                id,
+                (current) => {
+                  const run = activeRun(current);
+                  run.pendingSeedPool ??= {
+                    accepted: [],
+                    reviews: [],
+                    evidence: [],
+                  };
+                  run.pendingSeedPool.pendingProposal = one;
+                },
+                "seed_proposal_pending",
+                { stage, ideaId: candidate.id },
+              );
+              fresh = await store.load(id);
+              pool = activeRun(fresh).pendingSeedPool;
+            }
+            const one = pool.pendingProposal;
+            const requirement =
+              "Independently assess the single proposed idea. Return {ideas:[{id,novelty:{score,rationale,references:[{title,url,retrievedAt,artifact}]}}],evidence:[registered paths]}; cite two distinct registered reference works.";
+            const critique = await dispatchStage({
+              projectId: id,
+              runId,
+              stage,
+              phase: "critique",
+              role: "critic",
+              signal,
+              sessionId: fresh.sessionId,
+              snapshot: clone(fresh),
+              projectRoot: await store.projectRoot(id),
+              implementationProposal: one,
+              executionReceipts: [],
+              requirements: requirement,
+              packetSchema: stagePacketSchema(stage),
+              prompt: `${requirement} Ignore generator scores. Proposal: ${JSON.stringify(one)}`,
+            });
+            if (signal.aborted || disposed) return;
+            if (critique?.experiments?.length || critique?.artifacts?.length)
+              fail(
+                "INVALID_PACKET",
+                "Critic cannot execute or write artifacts",
+              );
+            const idToReview = one.ideas[0].id;
+            const matches = (
+              Array.isArray(critique?.ideas) ? critique.ideas : []
+            ).filter((item) => item?.id === idToReview);
+            if (matches.length !== 1)
+              fail(
+                "INVALID_PACKET",
+                "Critic must assess the proposed seed exactly once",
+              );
+            const accepted = { ...one.ideas[0], novelty: matches[0].novelty };
+            const evidence = critique.evidence ?? one.evidence ?? [];
+            await mutate(
+              id,
+              (current) => {
+                const run = activeRun(current),
+                  state = run.pendingSeedPool;
+                if (
+                  state?.pendingProposal?.ideas?.[0]?.id !== idToReview ||
+                  state.accepted.some((item) => item.id === idToReview)
+                )
+                  fail(
+                    "INVALID_STATE",
+                    "Seed review no longer matches saved proposal",
+                  );
+                const validation = clone(current);
+                validation.policy.seedPoolSize = 2;
+                const placeholder = {
+                  ...clone(accepted),
+                  id: `validation_${randomUUID()}`,
+                };
+                applyPacket(validation, {
+                  ideas: [clone(accepted), placeholder],
+                  evidence,
+                });
+                state.accepted.push(accepted);
+                state.evidence = [
+                  ...new Set([...(state.evidence ?? []), ...evidence]),
+                ];
+                state.reviews.push({
+                  ideaId: idToReview,
+                  at: stamp(),
+                  model: critique.model ?? null,
+                  childId: critique.childId ?? null,
+                  usage: critique.usage ?? null,
+                  generatorModel: one.model ?? null,
+                  generatorChildId: one.childId ?? null,
+                  generatorUsage: one.usage ?? null,
+                });
+                delete state.pendingProposal;
+              },
+              "seed_accepted",
+              { stage, ideaId: idToReview },
+            );
+            fresh = await store.load(id);
+            pool = activeRun(fresh).pendingSeedPool;
+            if (pool.accepted.length >= fresh.policy.seedPoolSize) {
+              result = { ideas: pool.accepted, evidence: pool.evidence };
+              break;
+            }
+            if (fresh.status !== "running") {
+              if (["pausing", "waiting_for_checkpoint"].includes(fresh.status))
+                await checkpointMatrix(id, attemptId);
+              return;
+            }
+            if (signal.aborted || disposed) return;
+            proposal = await dispatchStage({
+              projectId: id,
+              runId,
+              stage,
+              phase: "stage",
+              signal,
+              sessionId: fresh.sessionId,
+              snapshot: clone(fresh),
+              projectRoot: await store.projectRoot(id),
+              packetSchema: stagePacketSchema(stage),
+              requirements:
+                "Generate one new distinct idea with hypothesis, mechanism and saved reference evidence.",
+              prompt:
+                promptFor(fresh) +
+                "\nGenerate one new distinct idea. Previously accepted seeds: " +
+                JSON.stringify(pool.accepted),
+            });
+            if (signal.aborted || disposed) return;
+            if (proposal?.experiments?.length)
+              fail(
+                "INVALID_PACKET",
+                "Seed generation cannot request experiments",
+              );
+            if (proposal?.artifacts) {
+              if (
+                !Array.isArray(proposal.artifacts) ||
+                proposal.artifacts.length > 1000
+              )
+                fail("INVALID_PACKET", "Invalid seed artifacts");
+              await mutate(
+                id,
+                async (current) => {
+                  for (const f of proposal.artifacts)
+                    await artifact(
+                      current,
+                      f.path,
+                      f.encoding === "base64"
+                        ? Buffer.from(f.content, "base64")
+                        : f.content,
+                      f.kind,
+                    );
+                },
+                "stage_artifacts",
+                { stage },
+              );
+            }
+          }
+        }
+        if (
+          stage === "limitations" &&
+          p.policy.executionMode === "autonomous"
+        ) {
+          if (!pending)
+            await mutate(
+              id,
+              (current) => {
+                activeRun(current).pendingCritique = {
+                  stage,
+                  proposal: result,
+                  receiptIds: [],
+                  at: stamp(),
+                };
+              },
+              "critique_pending",
+              { stage },
+            );
+          const fresh = await store.load(id);
+          const proposal = activeRun(fresh).pendingCritique.proposal;
+          const requirement =
+            stage === "limitations"
+              ? "Return {limitations:[{id,verified:true}],expand:boolean,evidence:[registered paths]}. Independently verify every proposed limitation against saved sources; set expand when more are needed."
+              : "Return {ideas:[{id,novelty:{score,rationale,references:[{title,url,retrievedAt,artifact}]}}],evidence:[registered paths]}. Independently assess every idea; provide at least two retrieved, registered reference artifacts per idea.";
+          const critique = await dispatchStage({
+            projectId: id,
+            runId,
+            stage,
+            phase: "critique",
+            role: "critic",
+            signal,
+            sessionId: fresh.sessionId,
+            snapshot: clone(fresh),
+            projectRoot: await store.projectRoot(id),
+            implementationProposal: proposal,
+            executionReceipts: [],
+            requirements: requirement,
+            packetSchema: stagePacketSchema(stage),
+            prompt: `Independently evaluate the proposed ${stage}. Ignore any generator verification or novelty scores. ${requirement} Proposal: ${JSON.stringify(proposal)}`,
+          });
+          if (signal.aborted || disposed) return;
+          if (critique?.experiments?.length || critique?.artifacts?.length)
+            fail("INVALID_PACKET", "Critic cannot execute or write artifacts");
+          const key = stage === "limitations" ? "limitations" : "ideas";
+          const original = proposal?.[key],
+            decisions = critique?.[key];
+          if (
+            !Array.isArray(original) ||
+            !Array.isArray(decisions) ||
+            decisions.length !== original.length ||
+            new Set(decisions.map((d) => d?.id)).size !== decisions.length ||
+            original.some((item) => !decisions.some((d) => d?.id === item?.id))
+          )
+            fail(
+              "INVALID_PACKET",
+              "Critic must assess each proposed item exactly once",
+            );
+          result = {
+            ...proposal,
+            evidence: critique.evidence ?? proposal.evidence ?? [],
+            [key]: original.map((item) => {
+              const decision = decisions.find((d) => d.id === item.id);
+              if (stage === "limitations")
+                return { ...item, verified: decision.verified };
+              return { ...item, novelty: decision.novelty };
+            }),
+            ...(stage === "limitations" ? { expand: critique.expand } : {}),
+            model: critique.model ?? null,
+            childId: critique.childId ?? null,
+            usage: critique.usage ?? null,
+          };
+        }
         if (CRITIC_STAGES.has(stage)) {
           if (!pending)
             await mutate(
@@ -844,6 +1409,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                     receiptIds: [...matrix.receiptIds],
                     failureHistory: clone(matrix.failureHistory ?? []),
                     corrections: clone(matrix.corrections ?? []),
+                    correctionAttempts: clone(matrix.correctionAttempts ?? {}),
                     completedAt: stamp(),
                   });
                 }
@@ -896,6 +1462,53 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                 "Limitation excerpt is absent from cited artifact",
               );
           }
+        let manuscriptRender = null,
+          renderSourceHash = null;
+        if (
+          ["draft", "rebuttal"].includes(stage) &&
+          p.policy.executionMode === "autonomous"
+        ) {
+          const current = await store.load(id),
+            dir = await store.projectRoot(id);
+          const source = current.files.find(
+            (file) => file.path === result.artifact,
+          );
+          if (!source)
+            fail("INVALID_MANUSCRIPT", "Manuscript artifact is not registered");
+          const content = await fs.readFile(
+            await safePath(dir, source.path),
+            "utf8",
+          );
+          if (hash(content) !== source.sha256)
+            fail("ARTIFACT_TAMPERED", "Manuscript changed before formatting");
+          validateConferenceManuscript(content);
+          renderSourceHash = source.sha256;
+          const assets = [];
+          for (const file of current.files.filter(
+            (file) =>
+              /\.(png|jpe?g)$/i.test(file.path) &&
+              !file.path.startsWith("manuscript/conference-assets/"),
+          )) {
+            const bytes = await fs.readFile(await safePath(dir, file.path));
+            if (hash(bytes) !== file.sha256)
+              fail("ARTIFACT_TAMPERED", "Figure changed before formatting");
+            const extension = /\.png$/i.test(file.path) ? "png" : "jpg";
+            for (const alias of new Set([
+              file.path,
+              path.posix.relative(path.posix.dirname(source.path), file.path),
+            ]))
+              assets.push({ source: alias, content: bytes, extension });
+          }
+          manuscriptRender = await renderConferenceManuscript({
+            content,
+            workspace: dir,
+            signal,
+            assets,
+          });
+          if (manuscriptRender.status === "rejected")
+            fail("INVALID_MANUSCRIPT", manuscriptRender.reason);
+          if (signal.aborted || disposed) return;
+        }
         await mutate(
           id,
           async (current) => {
@@ -906,7 +1519,75 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               return;
             await validateFiles(current);
             const candidate = clone(current);
+            if (
+              ["draft", "rebuttal"].includes(stage) &&
+              candidate.policy.executionMode === "autonomous"
+            ) {
+              const dir = await store.projectRoot(candidate.id);
+              const manuscriptFile = candidate.files.find(
+                (f) => f.path === result.artifact,
+              );
+              if (!manuscriptFile)
+                fail(
+                  "INVALID_MANUSCRIPT",
+                  "Manuscript artifact is not registered",
+                );
+              validateConferenceManuscript(
+                await fs.readFile(
+                  await safePath(dir, manuscriptFile.path),
+                  "utf8",
+                ),
+              );
+            }
+            const previousBest = hash(activeRun(candidate).bestExperimentIds);
             applyPacket(candidate, result);
+            if (
+              stage === "seeds" &&
+              candidate.policy.executionMode === "autonomous"
+            ) {
+              activeRun(candidate).seedReviews = clone(
+                activeRun(candidate).pendingSeedPool?.reviews ?? [],
+              );
+              delete activeRun(candidate).pendingSeedPool;
+            }
+            if (manuscriptRender) {
+              if (
+                candidate.files.find((file) => file.path === result.artifact)
+                  ?.sha256 !== renderSourceHash
+              )
+                fail(
+                  "ARTIFACT_TAMPERED",
+                  "Manuscript changed while formatting",
+                );
+              for (const file of manuscriptRender.files)
+                await artifact(
+                  candidate,
+                  file.path,
+                  file.content,
+                  "manuscript",
+                  Buffer.isBuffer(file.content),
+                );
+              candidate.manuscript.formatting = {
+                status: manuscriptRender.status,
+                reason: manuscriptRender.reason ?? null,
+                sourceHash: renderSourceHash,
+                template: manuscriptRender.template,
+                receipt: "manuscript/render-receipt.json",
+                ...(manuscriptRender.status === "rendered"
+                  ? {
+                      pdf: "manuscript/conference.pdf",
+                      tex: "manuscript/conference.tex",
+                    }
+                  : {}),
+              };
+            }
+            if (
+              candidate.policy.executionMode === "autonomous" &&
+              activeRun(candidate).bestExperimentIds.length &&
+              (previousBest !== hash(activeRun(candidate).bestExperimentIds) ||
+                !activeRun(candidate).selectedCode)
+            )
+              await materializeSelectedCode(candidate);
             const implementationProvenance =
               activeRun(candidate).pendingCritique?.proposal;
             delete activeRun(candidate).pendingCritique;
@@ -932,6 +1613,12 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
               candidate.status = "paused";
               activeRun(candidate).status = "paused";
             }
+            if (
+              stage === "audit" &&
+              candidate.status === "completed_unverified" &&
+              candidate.policy.executionMode === "autonomous"
+            )
+              await exportBundle(candidate);
             Object.assign(current, candidate);
           },
           "stage_completed",
@@ -959,14 +1646,36 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             a.status = "execution_error";
             a.error = publicError(error);
             a.endedAt = stamp();
-            r.executionRetries++;
+            const matrix = r.pendingMatrix;
+            const cell = matrix?.failedCell?.index;
+            const used =
+              cell === undefined ? 0 : (matrix.correctionAttempts?.[cell] ?? 0);
+            const autoCorrect =
+              error.requiresCorrection &&
+              current.status === "running" &&
+              current.policy.executionMode === "autonomous" &&
+              cell !== undefined &&
+              used < current.policy.maxCellCorrections &&
+              !current.pendingExperiment &&
+              !matrix.interruptedCell;
+            if (autoCorrect) {
+              matrix.correctionAttempts ??= {};
+              matrix.correctionAttempts[cell] = used + 1;
+              matrix.correctionPending = true;
+              matrix.retryAuthorization = {
+                at: stamp(),
+                source: "autonomous",
+                feedback: null,
+                resumeContext: null,
+              };
+            } else if (!error.requiresCorrection) r.executionRetries++;
             if (
               ["pausing", "waiting_for_checkpoint"].includes(current.status)
             ) {
               current.status = "paused";
               r.status = "paused";
             } else if (
-              error.requiresCorrection ||
+              (error.requiresCorrection && !autoCorrect) ||
               r.executionRetries > current.policy.maxExecutionRetries
             ) {
               current.status = "execution_error";
@@ -1147,6 +1856,19 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             )
               fail("BUSY", "Project already owns work");
             await validateFiles(p);
+            if (
+              c.executionMode !== undefined ||
+              c.maxCellCorrections !== undefined
+            ) {
+              p.policy = validatePolicy({
+                ...p.policy,
+                executionMode:
+                  c.executionMode ?? p.policy.executionMode ?? "manual",
+                ...(c.maxCellCorrections !== undefined
+                  ? { maxCellCorrections: c.maxCellCorrections }
+                  : {}),
+              });
+            }
             p.activeRunId = randomUUID();
             p.stage = "protocol";
             p.status = "running";
@@ -1375,67 +2097,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             break;
           }
           case "export": {
-            await validateFiles(p);
-            const deps = dependencies(p);
-            for (const a of p.audits)
-              if (a.status === "pass" && hash(a.dependencies) !== hash(deps)) {
-                a.previousStatus = a.status;
-                a.status = "stale";
-              }
-            const reports = AUDIT_DIMENSIONS.map((d) =>
-              p.audits.filter((a) => a.dimension === d).at(-1),
-            );
-            p.integrity = reports.every(
-              (a) =>
-                a?.status === "pass" && hash(a.dependencies) === hash(deps),
-            )
-              ? "passed"
-              : "unverified";
-            const exportId = randomUUID();
-            const exportPath = `exports/${exportId}/manifest.json`;
-            const files = [];
-            const dir = await store.projectRoot(p.id);
-            for (const f of p.files.filter(
-              (f) => !f.path.startsWith("exports/"),
-            )) {
-              const copyPath = `exports/${exportId}/files/${f.path}`;
-              const bytes = await fs.readFile(await safePath(dir, f.path));
-              await artifact(p, copyPath, bytes, "export", true);
-              files.push({
-                path: f.path,
-                bundlePath: copyPath,
-                sha256: f.sha256,
-                bytes: bytes.length,
-              });
-            }
-            const manifest = {
-              schemaVersion: 1,
-              projectId: id,
-              revision: p.revision,
-              runId: p.activeRunId,
-              createdAt: stamp(),
-              profile: p.policy.profile,
-              policy: p.policy,
-              counters: p.activeRunId ? activeRun(p).counters : null,
-              integrity: p.integrity,
-              dependencies: deps,
-              files,
-              snapshot: { ...clone(p), idempotency: {} },
-            };
-            await artifact(
-              p,
-              exportPath,
-              JSON.stringify(manifest, null, 2),
-              "export",
-              true,
-            );
-            p.exports.push({
-              id: exportId,
-              path: exportPath,
-              sha256: hash(JSON.stringify(manifest, null, 2)),
-              revision: p.revision + 1,
-              integrity: p.integrity,
-            });
+            await exportBundle(p);
             break;
           }
         }

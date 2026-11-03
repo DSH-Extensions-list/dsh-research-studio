@@ -107,9 +107,9 @@ window.__ModuleLoader__.load({
       return h("div", { className: "rs-rich" }, parts);
     }
     const css = `
-.rs{--bg:var(--dsw-alias-bg-base,#151517);--panel:var(--dsw-specific-sidebar-fill,#1b1b1c);--raised:var(--dsw-alias-bg-layer-1,#232324);--raised2:var(--dsw-alias-bg-layer-2,#2c2c2e);--line:var(--dsw-alias-border-l2,#ffffff1f);--line-soft:var(--dsw-alias-border-l1,#ffffff0f);--ink:var(--dsw-alias-label-primary,#f9fafb);--muted:var(--dsw-alias-label-secondary,#cfd3d6);--caption:var(--dsw-alias-label-caption,#81858c);--accent:var(--dsw-alias-link,#7aaaff);color:var(--ink);background:var(--bg);height:100%;min-height:0;display:flex;flex-direction:column;font:13px/1.5 var(--dsh-font-family-text-default,system-ui,sans-serif)}
-.rs *{box-sizing:border-box}.rs button,.rs input,.rs textarea,.rs select{font:inherit;color:inherit}.rs button,.rs select,.rs input,.rs textarea{background:var(--raised);border:1px solid var(--line);border-radius:5px}.rs button{cursor:pointer;padding:6px 10px;transition:background 140ms,border-color 140ms}.rs button:hover{background:var(--raised2)}.rs :focus-visible{outline:2px solid var(--accent);outline-offset:2px}.rs button:disabled{opacity:.45;cursor:not-allowed}.rs input,.rs textarea,.rs select{padding:7px 8px;min-width:0}.rs textarea{resize:vertical}.rs a,.rs-link{color:var(--accent)}.rs .rs-link{color:var(--accent);display:inline;padding:0;border:0;background:none;text-decoration:underline}.rs-head{display:flex;align-items:center;gap:8px;min-height:42px;padding:4px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel)}.rs-brand{font-weight:650;font-size:14px;white-space:nowrap}.rs-brand span{color:var(--accent)}.rs-spacer{flex:1}.rs-small{font-size:12px;color:var(--caption)}.rs-body{display:grid;grid-template-columns:240px minmax(0,1fr) var(--chat-width,390px);min-height:0;flex:1}.rs[data-chat-open=false] .rs-body{grid-template-columns:240px minmax(0,1fr)}.rs[data-chat-open=false] .rs-chat{display:none}.rs-rail,.rs-main,.rs-chat{min-width:0;min-height:0;overflow:auto}.rs-rail{border-right:1px solid var(--line-soft);padding:12px 8px 24px;background:var(--panel)}.rs-rail-project{display:grid;gap:8px;padding:0 4px 12px}.rs-rail-project select,.rs-rail-project button{width:100%;text-align:left}.rs-rail-title{font-weight:650;padding:16px 8px 6px}.rs-rail button.rs-nav,.rs-rail button.rs-file{display:block;width:100%;text-align:left;background:transparent;border-color:transparent;margin:0;padding:6px 8px;line-height:1.25}.rs-rail button[aria-current=true],.rs-rail button.rs-nav:hover,.rs-rail button.rs-file:hover{background:var(--raised2);color:var(--ink)}.rs-rail button[aria-current=true]{box-shadow:inset 2px 0 var(--accent)}.rs details{margin:6px 0}.rs summary{cursor:pointer;color:var(--muted);padding:5px 0}.rs-rail summary{padding:5px 8px}.rs-file{font-size:12px;padding-left:20px!important;overflow:hidden}.rs-file-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rs-file-context{display:block;color:var(--caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}.rs-main{padding:24px 32px 64px}.rs-main-inner{max-width:1080px;margin:0 auto}.rs h1{font-size:20px;line-height:1.3;margin:6px 0 12px;font-weight:650}.rs-question{font-size:17px;line-height:1.5;margin:4px 0 12px;max-width:78ch;color:var(--ink)!important}.rs h2{font-size:15px;margin:28px 0 10px;font-weight:650}.rs h3{font-size:14px;margin:0 0 6px}.rs p{color:var(--muted);max-width:90ch}.rs-status{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 7px;color:var(--muted);font-size:12px}.rs-rule{border:0;border-top:1px solid var(--line-soft);margin:18px 0}.rs-box{padding:12px 0;border:0;border-bottom:1px solid var(--line-soft);margin:0}.rs-box p{margin:6px 0}.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.rs-metric,.rs-grid>div{padding:10px 12px 10px 0;min-width:0}.rs-metric strong,.rs-grid strong{display:block;overflow-wrap:anywhere}.rs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rs-primary{background:var(--dsw-alias-button-contrast-fill,#f9fafb)!important;color:var(--dsw-alias-label-primary-foreground,#0f1115)!important;border-color:transparent!important;font-weight:650}.rs-warn{padding:12px;border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--raised);margin:12px 0}.rs-error{padding:10px 16px;background:var(--raised2);border-bottom:1px solid var(--line);color:var(--ink)}.rs-chat{display:flex;flex-direction:column;border-left:1px solid var(--line-soft);background:var(--panel)}.rs-chat-head{padding:10px 16px;border-bottom:1px solid var(--line-soft)}.rs-chat-head strong{font-size:14px}.rs-chat-head details{margin:0}.rs-chat-head summary{font-size:12px}.rs-messages{flex:1;overflow:auto;padding:16px}.rs-message{margin:0 0 20px;max-width:100%}.rs-message>strong{display:block;font-size:12px;color:var(--caption);margin-bottom:4px}.rs-message.user{background:var(--dsw-specific-bubble,#2c2c2e);padding:8px 12px;border-radius:8px;margin-left:auto;width:fit-content;max-width:90%}.rs-rich{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px}.rs-compose{padding:12px;border-top:1px solid var(--line-soft)}.rs-compose textarea{width:100%;min-height:68px;background:var(--raised);resize:vertical}.rs-compose .rs-row{justify-content:space-between;margin-top:8px}.rs-compose .rs-small{min-width:0;flex:1;overflow-wrap:anywhere}.rs-source-identity{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.rs-preview strong{overflow-wrap:anywhere}.rs-empty{padding:20px 0;color:var(--caption)}.rs-form{display:grid;gap:12px;max-width:600px}.rs-form label{display:grid;gap:5px}.rs-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--dsh-font-family-code-default,ui-monospace,monospace)}.rs-preview{border:1px solid var(--line);background:var(--raised);padding:12px;margin:16px 0}.rs-preview img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:12px auto}.rs-preview iframe{width:100%;height:60vh;background:white;border:0}.rs-table-wrap{overflow-x:auto}.rs-table{width:100%;border-collapse:collapse;min-width:760px}.rs-table th,.rs-table td{padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}.rs-table th{color:var(--muted);background:var(--raised);font-weight:600;font-size:12px}.rs-tools{font-size:12px;color:var(--caption)}.rs-record{margin:0;padding:4px 0 4px 12px;border-left:1px solid var(--line)}.rs-record-row{display:grid;grid-template-columns:minmax(110px,180px) minmax(0,1fr);gap:8px;padding:3px 0;overflow-wrap:anywhere}.rs-record-nested{display:block}.rs-record-nested>.rs-record-key{display:block}.rs-record-key{color:var(--caption)}.rs-record-value{white-space:pre-wrap}.rs-mobile{display:none}.rs-mobile-nav{display:none}
-@media(max-width:1100px){.rs-body{grid-template-columns:200px minmax(0,1fr) minmax(300px,min(var(--chat-width,390px),340px))}.rs-main{padding:20px}}@media(max-width:800px){.rs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rs-record-row{display:block}.rs-record-key{display:block}.rs-head{flex-wrap:wrap}.rs-mobile-nav{display:flex;gap:4px;width:100%;order:1}.rs-mobile-nav button{flex:1}.rs-body,.rs[data-chat-open=false] .rs-body{display:block;overflow:hidden}.rs-rail,.rs-main,.rs-chat,.rs[data-chat-open=false] .rs-chat{display:none;height:100%;border:0}.rs[data-mobile=evidence] .rs-rail,.rs[data-mobile=report] .rs-main,.rs[data-mobile=chat] .rs-chat,.rs[data-mobile=chat][data-chat-open=false] .rs-chat{display:flex;flex-direction:column}.rs-rail{overflow:auto}.rs-main-inner{width:100%}.rs-mobile{display:block}.rs-desktop{display:none!important}}@media(prefers-reduced-motion:reduce){.rs button{transition:none}}`;
+.rs{--radius-control:var(--dsw-radius-sm,8px);--radius-card:var(--dsw-radius-md,12px);--radius-pane:var(--dsw-radius-lg,16px);--bg:var(--dsw-alias-bg-base,#151517);--panel:var(--dsw-specific-sidebar-fill,#1b1b1c);--raised:var(--dsw-alias-bg-layer-1,#232324);--raised2:var(--dsw-alias-bg-layer-2,#2c2c2e);--line:var(--dsw-alias-border-l2,#ffffff1f);--line-soft:var(--dsw-alias-border-l1,#ffffff0f);--ink:var(--dsw-alias-label-primary,#f9fafb);--muted:var(--dsw-alias-label-secondary,#cfd3d6);--caption:var(--dsw-alias-label-caption,#81858c);--accent:var(--dsw-alias-link,#7aaaff);color:var(--ink);background:var(--bg);height:100%;min-height:0;display:flex;flex-direction:column;font:13px/1.5 var(--dsh-font-family-text-default,system-ui,sans-serif)}
+.rs *{box-sizing:border-box}.rs button,.rs input,.rs textarea,.rs select{font:inherit;color:inherit}.rs button,.rs select,.rs input,.rs textarea{background:var(--raised);border:1px solid var(--line);border-radius:var(--radius-control)}.rs button{cursor:pointer;padding:6px 10px;transition:background 140ms,border-color 140ms}.rs button:hover{background:var(--raised2)}.rs :focus-visible{outline:2px solid var(--accent);outline-offset:2px}.rs button:disabled{opacity:.45;cursor:not-allowed}.rs input,.rs textarea,.rs select{padding:7px 8px;min-width:0}.rs textarea{resize:vertical}.rs a,.rs-link{color:var(--accent)}.rs .rs-link{color:var(--accent);display:inline;padding:0;border:0;background:none;text-decoration:underline}.rs-head{display:flex;align-items:center;gap:8px;min-height:42px;padding:4px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel)}.rs-brand{font-weight:650;font-size:14px;white-space:nowrap}.rs-brand span{color:var(--accent)}.rs-spacer{flex:1}.rs-small{font-size:12px;color:var(--caption)}.rs-body{display:grid;grid-template-columns:240px minmax(0,1fr) var(--chat-width,390px);min-height:0;flex:1;gap:8px;padding:8px;background:var(--panel)}.rs[data-chat-open=false] .rs-body{grid-template-columns:240px minmax(0,1fr)}.rs[data-chat-open=false] .rs-chat{display:none}.rs-rail,.rs-main,.rs-chat{min-width:0;min-height:0;overflow:auto}.rs-rail{border:1px solid var(--line-soft);border-radius:var(--radius-pane);padding:12px 8px 24px;background:var(--panel)}.rs-rail-project{display:grid;gap:8px;padding:0 4px 12px}.rs-rail-project select,.rs-rail-project button{width:100%;text-align:left}.rs-rail-title{font-weight:650;padding:16px 8px 6px}.rs-rail button.rs-nav,.rs-rail button.rs-file{display:block;width:100%;text-align:left;background:transparent;border-color:transparent;margin:0;padding:7px 8px;line-height:1.25;border-radius:var(--radius-control)}.rs-rail button[aria-current=true],.rs-rail button.rs-nav:hover,.rs-rail button.rs-file:hover{background:var(--raised2);color:var(--ink)}.rs-rail button[aria-current=true]{box-shadow:inset 2px 0 var(--accent)}.rs details{margin:6px 0}.rs summary{cursor:pointer;color:var(--muted);padding:5px 0}.rs-rail summary{padding:5px 8px}.rs-file{font-size:12px;padding-left:20px!important;overflow:hidden}.rs-file-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rs-file-context{display:block;color:var(--caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}.rs-main{padding:24px 32px 64px;border:1px solid var(--line-soft);border-radius:var(--radius-pane);background:var(--bg)}.rs-main-inner{max-width:1080px;margin:0 auto}.rs h1{font-size:20px;line-height:1.3;margin:6px 0 12px;font-weight:650}.rs-question{font-size:17px;line-height:1.5;margin:4px 0 12px;max-width:78ch;color:var(--ink)!important}.rs h2{font-size:15px;margin:28px 0 10px;font-weight:650}.rs h3{font-size:14px;margin:0 0 6px}.rs p{color:var(--muted);max-width:90ch}.rs-status{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 7px;color:var(--muted);font-size:12px}.rs-rule{border:0;border-top:1px solid var(--line-soft);margin:18px 0}.rs-box{padding:12px 0;border:0;border-bottom:1px solid var(--line-soft);margin:0}.rs-box p{margin:6px 0}.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.rs-metric,.rs-grid>div{padding:10px 12px 10px 0;min-width:0}.rs-metric strong,.rs-grid strong{display:block;overflow-wrap:anywhere}.rs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rs-primary{background:var(--dsw-alias-button-contrast-fill,#f9fafb)!important;color:var(--dsw-alias-label-primary-foreground,#0f1115)!important;border-color:transparent!important;font-weight:650}.rs-warn{padding:12px;border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--raised);margin:12px 0}.rs-error{padding:10px 16px;background:var(--raised2);border-bottom:1px solid var(--line);color:var(--ink)}.rs-chat{display:flex;flex-direction:column;border:1px solid var(--line-soft);border-radius:var(--radius-pane);overflow:hidden;background:var(--bg)}.rs-chat-head{padding:10px 16px;border-bottom:1px solid var(--line-soft)}.rs-chat-head strong{font-size:14px}.rs-chat-head details{margin:0}.rs-chat-head summary{font-size:12px}.rs-messages{flex:1;overflow:auto;padding:16px}.rs-message{margin:0 0 20px;max-width:100%}.rs-message>strong{display:block;font-size:12px;color:var(--caption);margin-bottom:4px}.rs-message.user{background:var(--dsw-specific-bubble,#2c2c2e);padding:8px 12px;border-radius:8px;margin-left:auto;width:fit-content;max-width:90%;border-radius:var(--radius-card)}.rs-rich{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px}.rs-compose{padding:12px;border-top:1px solid var(--line-soft)}.rs-compose textarea{width:100%;min-height:76px;background:var(--raised);resize:vertical;border-radius:var(--radius-card);padding:12px}.rs-compose .rs-row{justify-content:space-between;margin-top:8px}.rs-compose .rs-small{min-width:0;flex:1;overflow-wrap:anywhere}.rs-source-identity{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.rs-preview strong{overflow-wrap:anywhere}.rs-empty{padding:20px 0;color:var(--caption)}.rs-form{display:grid;gap:12px;max-width:600px}.rs-form label{display:grid;gap:5px}.rs-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--dsh-font-family-code-default,ui-monospace,monospace)}.rs-preview{border:1px solid var(--line);background:var(--raised);border-radius:var(--radius-card);padding:16px;margin:16px 0}.rs-preview img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:12px auto}.rs-preview iframe{width:100%;height:60vh;background:white;border:0}.rs-table-wrap{overflow-x:auto;border:1px solid var(--line-soft);border-radius:var(--radius-card)}.rs-table{width:100%;border-collapse:collapse;min-width:760px}.rs-table th,.rs-table td{padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}.rs-table th{color:var(--muted);background:var(--raised);font-weight:600;font-size:12px}.rs-tools{font-size:12px;color:var(--caption)}.rs-record{margin:0;padding:4px 0 4px 12px;border-left:1px solid var(--line)}.rs-record-row{display:grid;grid-template-columns:minmax(110px,180px) minmax(0,1fr);gap:8px;padding:3px 0;overflow-wrap:anywhere}.rs-record-nested{display:block}.rs-record-nested>.rs-record-key{display:block}.rs-record-key{color:var(--caption)}.rs-record-value{white-space:pre-wrap}.rs-mobile{display:none}.rs-mobile-nav{display:none}
+@media(max-width:1100px){.rs-body{grid-template-columns:200px minmax(0,1fr) minmax(300px,min(var(--chat-width,390px),340px))}.rs-main{padding:20px}}@media(max-width:800px){.rs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rs-record-row{display:block}.rs-record-key{display:block}.rs-head{flex-wrap:wrap}.rs-mobile-nav{display:flex;gap:4px;width:100%;order:1}.rs-mobile-nav button{flex:1}.rs-body,.rs[data-chat-open=false] .rs-body{display:block;overflow:hidden;padding:8px}.rs-rail,.rs-main,.rs-chat,.rs[data-chat-open=false] .rs-chat{display:none;height:100%;border:1px solid var(--line-soft)}.rs[data-mobile=evidence] .rs-rail,.rs[data-mobile=report] .rs-main,.rs[data-mobile=chat] .rs-chat,.rs[data-mobile=chat][data-chat-open=false] .rs-chat{display:flex;flex-direction:column}.rs-rail{overflow:auto}.rs-main-inner{width:100%}.rs-mobile{display:block}.rs-desktop{display:none!important}}@media(prefers-reduced-motion:reduce){.rs button{transition:none}}`;
     function Record({ value }) {
       if (value === null || value === undefined)
         return h(
@@ -180,6 +180,8 @@ window.__ModuleLoader__.load({
         [question, setQuestion] = useState(""),
         [cwd, setCwd] = useState(""),
         [isolation, setIsolation] = useState("supervised"),
+        [executionMode, setExecutionMode] = useState("autonomous"),
+        [maxCellCorrections, setMaxCellCorrections] = useState(2),
         [timeoutSeconds, setTimeoutSeconds] = useState(60);
       const selection = useRef(""),
         selectionEpoch = useRef(0),
@@ -425,6 +427,8 @@ window.__ModuleLoader__.load({
             idempotencyKey: createKey.current,
             policy: {
               isolation,
+              executionMode,
+              maxCellCorrections: Number(maxCellCorrections),
               experimentTimeoutMs: Number(timeoutSeconds) * 1000,
             },
             ...(session.current?.id ? { sessionId: session.current.id } : {}),
@@ -569,6 +573,60 @@ window.__ModuleLoader__.load({
         "Audits",
         "Exports",
       ];
+      const autonomyControls = () =>
+        h(
+          "div",
+          { className: "rs-form" },
+          h(
+            "label",
+            null,
+            "Run behavior",
+            h(
+              "select",
+              {
+                "aria-label": "Run behavior",
+                value: executionMode,
+                onChange: (e) => {
+                  setExecutionMode(e.target.value);
+                  createKey.current = id();
+                },
+              },
+              h(
+                "option",
+                { value: "autonomous" },
+                "Autonomous — continue and repair automatically",
+              ),
+              h(
+                "option",
+                { value: "manual" },
+                "Manual recovery — stop after a failed cell",
+              ),
+            ),
+          ),
+          executionMode === "autonomous" &&
+            h(
+              "label",
+              null,
+              "Automatic repairs per experiment cell",
+              h("input", {
+                type: "number",
+                min: 0,
+                max: 5,
+                step: 1,
+                value: maxCellCorrections,
+                "aria-label": "Automatic repairs per experiment cell",
+                onChange: (e) => {
+                  setMaxCellCorrections(e.target.value);
+                  createKey.current = id();
+                },
+              }),
+            ),
+          h(
+            "p",
+            { className: "rs-small" },
+            "After starting, agents continue through the configured research stages without step-by-step approval. Saved limits still apply; pause and cancel remain available.",
+          ),
+        );
       let content;
       if (newForm || (!project && !loading && !selected))
         content = h(
@@ -603,6 +661,7 @@ window.__ModuleLoader__.load({
             "details",
             null,
             h("summary", null, "Execution policy"),
+            autonomyControls(),
             h(
               "p",
               null,
@@ -875,14 +934,25 @@ window.__ModuleLoader__.load({
                   null,
                   `Profile: ${project.policy?.profile || "configured policy"}; isolation: ${project.policy?.isolation || "not reported"}. The configured project policy and its limits apply. Starting launches research work.`,
                 ),
-                h(Record, { value: project.policy || {} }),
+                autonomyControls(),
+                h(Record, {
+                  value: {
+                    ...project.policy,
+                    executionMode,
+                    maxCellCorrections: Number(maxCellCorrections),
+                  },
+                }),
                 h(Advanced, { value: project.policy || {} }),
                 h(
                   "button",
                   {
                     className: "rs-primary",
                     disabled: busy,
-                    onClick: () => command("start"),
+                    onClick: () =>
+                      command("start", {
+                        executionMode,
+                        maxCellCorrections: Number(maxCellCorrections),
+                      }),
                   },
                   "Start research",
                 ),
@@ -896,7 +966,9 @@ window.__ModuleLoader__.load({
                 h(
                   "p",
                   null,
-                  "The failed attempt remains in the history. Add correction feedback and explicitly retry this cell.",
+                  run?.policy?.executionMode === "autonomous"
+                    ? "Automatic repair stopped at the configured limit or a non-recoverable error. Failed attempts and successful cells remain saved. Review the error before requesting another attempt."
+                    : "The failed attempt remains in the history. Add correction feedback and explicitly retry this cell.",
                 ),
                 h("textarea", {
                   value: feedback,
@@ -1170,6 +1242,22 @@ window.__ModuleLoader__.load({
           body = h(
             React.Fragment,
             null,
+            project.manuscript?.formatting &&
+              h(
+                "div",
+                { className: "rs-box" },
+                h("h2", null, "Conference manuscript"),
+                h(
+                  "p",
+                  null,
+                  project.manuscript.formatting.status === "rendered"
+                    ? "ICLR 2025 format · Research Studio draft"
+                    : `PDF ${project.manuscript.formatting.status}: ${project.manuscript.formatting.reason || "See rendering receipt"}`,
+                ),
+                project.manuscript.formatting.pdf &&
+                  openButton(project.manuscript.formatting.pdf),
+                openButton(project.manuscript.formatting.receipt),
+              ),
             rows(
               filtered(project.reviews),
               "No manuscript reviews have been recorded yet.",

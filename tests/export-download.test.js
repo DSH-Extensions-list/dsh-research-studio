@@ -118,7 +118,8 @@ test("actual experiment receipt and source hash survive a versioned ZIP export",
   });
   for (let i = 0; i < 300; i++) {
     p = await service.load(p.id);
-    if (!p.pendingExperiment && p.experiments.length) break;
+    if (p.status === "paused" && !p.pendingExperiment && p.experiments.length)
+      break;
     await new Promise((r) => setTimeout(r, 10));
   }
   assert.equal(p.experiments.length, 1);

@@ -68,3 +68,14 @@ Browser verification inspected 1440px desktop, the normal 1020px laptop viewport
 These checks establish local presentation and interaction behavior, not private PolarisGo product equivalence, a pixel-identical copy, general accessibility compliance, or real-provider scientific quality. The visible saved transcript is explicitly labeled scripted qualification data. Populated experiment metric presentation is covered by DOM tests; the inspected local projects do not contain a completed scientific result.
 
 Screenshots and installation evidence: /mnt/kingston/Improving Deepseek/outputs/ui-redesign-research/.
+
+
+## Autonomous paper workflow and rounded UI — 0.2.0
+
+The full package check passes 100 tests with zero failures/skips. Focused coverage includes bounded automatic correction with preserved successful cells, automatic export, per-run policy overrides, incremental independently reviewed seeds and restart persistence, distinct novelty references, non-regressing metric comparisons, revised rebuttal metadata, explicit ablation decisions, selected frozen code, reproduction after live cwd edits, and safe conference PDF rendering with equations/tables/registered figures. Conductor 0.4.2 passes type/build checks and 203 tests with three pre-existing skips; real native-loop checks prove explicit approval:never for writable Research children and read-only Research critics while retaining the allowlist.
+
+The complete cold native qualification passed with 21 actual child activations, seven real bwrap synthetic jobs, four current synthetic audits, a selected-code manifest, PDF output and automatic export. Independent verification checked archive CRC and all 54 file hashes/lengths, selected code and the PDF draft label/title. All model judgments were deterministic fixtures, not evidence of real model research quality. Two earlier attempts stopped before experiments because the disposable profile's stale autoInstallPeers:true lock selected a separate SDK Session class. Regenerating only that stopped profile with host-owned peers resolved it; the review profile already has autoInstallPeers:false.
+
+The rounded workbench is installed at the isolated review host on port40251 with all eight project IDs preserved. Browser checks confirm 16px pane radii, 12px source/composer radii, 8px control radii, inherited DSH colors, no horizontal overflow at 1020px and 390px, and an Autonomous start option. No scientific work was started in that review host and the separate user desktop was not changed.
+
+Current source-grounded mapping and evidence are at /mnt/kingston/Improving Deepseek/outputs/ui-redesign-research/paper-autonomy-audit.md and the full-native qualification JSON files. This is a bounded DeepSeek adaptation of the paper's workflow, not a measured reproduction of its proprietary-model scientific results.
