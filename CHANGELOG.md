@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Implement the selected Evidence desk C in the native DSH client with reusable React components and host theme tokens.
+- Add the full project folder tree, optional stage grouping, filtering, real byte counts, historical versions and file attachments.
+- Add selectable connected workflow records and real Literature, Ablations and Reviews panels; preserve existing ideas, experiment, manuscript, audit and export data.
+- Keep file/run/hash identity on document tabs and chat attachments. Preserve drafted and uncertain-send context across navigation; never execute research on selection.
+- Add responsive container-aware workspace routes and a persistent Run controls shortcut. Preserve native chat streaming, tool receipts, stop, import, retry and export.
+
 ## 0.2.0
 
 - Use native DSH corner radii for rounded workspace panes, source previews, controls and conversation surfaces.

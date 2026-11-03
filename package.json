@@ -1,6 +1,6 @@
 {
   "name": "dsh-research-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Native Research mode and evidence-grounded workbench for DeepSeek Harness",
   "license": "MIT",
@@ -22,7 +22,8 @@
     "CHANGELOG.md",
     "docs/acceptance.md",
     "docs/domain-contract.md",
-    "docs/paper-coverage.md"
+    "docs/paper-coverage.md",
+    "scripts"
   ],
   "engines": {
     "node": ">=22.19",
@@ -30,7 +31,9 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check index.js && node --check client.js && node --test tests/*.test.js"
+    "check": "node scripts/build-client.mjs && node --check index.js && node --check client.js && node --test tests/*.test.js",
+    "build": "node scripts/build-client.mjs",
+    "prepack": "node scripts/build-client.mjs"
   },
   "dsh": {
     "bundle": {

@@ -21,6 +21,7 @@ test("native factory renders project evidence and persistent chat without execut
     },
   };
   const requests = [];
+  let failChatOnce = false;
   let releaseSlow;
   const slow = new Promise((resolve) => {
     releaseSlow = resolve;
@@ -82,6 +83,7 @@ test("native factory renders project evidence and persistent chat without execut
   globalThis.fetch = async (_url, opts) => {
     const body = JSON.parse(opts.body);
     requests.push(body);
+    if (body.operation === "chat" && failChatOnce) { failChatOnce = false; throw new Error("simulated uncertain transport"); }
     if (body.operation === "artifact" && body.path === "sources/slow.txt")
       await slow;
     return {
@@ -158,11 +160,17 @@ test("native factory renders project evidence and persistent chat without execut
     await new Promise((r) => setTimeout(r, 20));
   });
   assert.match(document.body.textContent, /Study/);
+  // A project explorer exposes nested files through their folder disclosures.
+  for (let depth = 0; depth < 20; depth++) {
+    const closed = document.querySelector('.rs-tree-folder-toggle[aria-expanded="false"]');
+    if (!closed) break;
+    await act(async () => closed.click());
+  }
   assert.ok(
-    [...document.querySelectorAll(".rs-file")].some((b) =>
-      b.textContent.includes("experiments/e/receipt.json"),
+    [...document.querySelectorAll(".rs-tree-open")].some((b) =>
+      b.getAttribute("aria-label").includes("experiments/e/receipt.json"),
     ),
-    "registered experiment evidence remains reachable",
+    "registered experiment evidence remains reachable through the project hierarchy",
   );
   assert.match(document.body.textContent, /Evidence/);
   const evidenceRoute = [
@@ -318,6 +326,56 @@ test("native factory renders project evidence and persistent chat without execut
     document.querySelector('[aria-label="Research assistant"]').textContent,
     /Evidence/,
   );
+  await act(async () => [...document.querySelectorAll(".rs-document-tabs button")].find(b=>b.textContent==="Workspace").click());
+  // Explicit historical source context overrides the newer run selector.
+  await act(async () => {
+    document.querySelector('[aria-label="Open evidence sources/paper draft.txt, version version-123, run r"]').click();
+    await new Promise(r=>setTimeout(r,10));
+  });
+  await act(async () => [...document.querySelectorAll('.rs-preview button')].find(b=>b.textContent.includes('Ask about source')).click());
+  const chatsBeforeRemove = requests.filter(x=>x.operation==="chat").length;
+  await act(async () => document.querySelector('[aria-label="Remove attached context"]').click());
+  assert.equal(requests.filter(x=>x.operation==="chat").length,chatsBeforeRemove,"removing context must never submit a question");
+  await act(async () => [...document.querySelectorAll('.rs-preview button')].find(b=>b.textContent.includes('Ask about source')).click());
+  await act(async () => {document.querySelector('.rs-compose .rs-primary').click();await new Promise(r=>setTimeout(r,10));});
+  const historicalChat=requests.filter(x=>x.operation==="chat").at(-1);
+  assert.equal(historicalChat.runId,"r");
+  assert.equal(historicalChat.stage,"protocol");
+  assert.equal(historicalChat.artifactHash,"historical-hash");
+  assert.equal(document.querySelector('[aria-label="Attached research context"]'),null,"successful send clears the attachment for the next fresh draft");
+  await act(async () => [...document.querySelectorAll('.rs-document-tabs button')].find(b=>b.textContent==="Workspace").click());
+  // Step context is explicit, survives browsing another step, and never executes research.
+  await act(async () => document.querySelector('[data-stage="baseline"]').click());
+  await act(async () => document.querySelector('.rs-stage-toolbar button').click());
+  assert.match(document.querySelector('[aria-label="Attached research context"]').textContent,/baseline/i);
+  await act(async () => document.querySelector('[data-stage="full"]').click());
+  assert.match(document.querySelector('[aria-label="Attached research context"]').textContent,/baseline/i);
+  failChatOnce = true;
+  await act(async () => {
+    document.querySelector('.rs-compose .rs-primary').click();
+    await new Promise(r=>setTimeout(r,10));
+  });
+  assert.match(document.body.textContent,/Message outcome may be uncertain/);
+  const uncertainChat = requests.filter(x=>x.operation==="chat").at(-1);
+  await act(async () => document.querySelector('[data-stage="draft"]').click());
+  await act(async () => {
+    document.querySelector('.rs-compose .rs-primary').click();
+    await new Promise(r=>setTimeout(r,10));
+  });
+  const retriedChat = requests.filter(x=>x.operation==="chat").at(-1);
+  assert.equal(retriedChat.requestId, uncertainChat.requestId);
+  assert.equal(retriedChat.stage, uncertainChat.stage);
+  assert.equal(retriedChat.text, uncertainChat.text);
+  const stepChat=requests.filter(x=>x.operation==="chat").at(-1);
+  assert.equal(stepChat.stage,"baseline");
+  assert.equal(stepChat.runId,"r2");
+  assert.equal(stepChat.artifact,undefined);
+  assert.ok(!requests.some(x=>x.operation==="command"),"step selection and chat must not schedule execution");
+  for (const panel of ["Literature","Ablations","Reviews"]) {
+    await navigate(panel);
+    assert.ok(document.querySelector(`[aria-label="${panel} evidence"]`));
+  }
+  await navigate("Overview");
   project.status = "execution_error";
   project.activeRunId = "r2";
   project.runs[1].pendingMatrix = {

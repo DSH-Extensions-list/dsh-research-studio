@@ -79,3 +79,17 @@ The complete cold native qualification passed with 21 actual child activations, 
 The rounded workbench is installed at the isolated review host on port40251 with all eight project IDs preserved. Browser checks confirm 16px pane radii, 12px source/composer radii, 8px control radii, inherited DSH colors, no horizontal overflow at 1020px and 390px, and an Autonomous start option. No scientific work was started in that review host and the separate user desktop was not changed.
 
 Current source-grounded mapping and evidence are at /mnt/kingston/Improving Deepseek/outputs/ui-redesign-research/paper-autonomy-audit.md and the full-native qualification JSON files. This is a bounded DeepSeek adaptation of the paper's workflow, not a measured reproduction of its proprietary-model scientific results.
+
+
+## Evidence desk C production install — 3 November 2026
+
+Research Studio 0.3.0 is installed in the actual DSH host at http://127.0.0.1:40251/. The immutable archive is `outputs/packages/dsh-research-studio-0.3.0-963dba503bc9.tgz` (SHA-256 `963dba503bc9689b2339d0244388f84c3e3f660398a5f8f7cdf9dcd73bf90b93`). The installed client SHA-256 is `1cdcbda3429d9acb9a45d3f63596be0e8f887c9f070039a5bbf002750f70cf1f`. Served browser assets were independently checked for the actual explorer, stage and paper-panel components.
+
+- Full package check: 107 tests passed, no failures/skips. After final visual adjustments, all 10 focused client/explorer/panel tests passed again. Review caught and regression-tested historical source/run context, successful-send context clearing, attachment removal without submitting, uncertain retry identity, and document tab run identity.
+- Native plugin-manager replacement ran only after all 12 native sessions and every research project were idle. The host was not restarted, no worker cancellation command was issued, Conductor's entry hash stayed unchanged, and all eight project IDs/revisions/statuses/stages/run records/file counts were preserved. A rollback copy of the previous package/profile was saved under `outputs/production-c/backup`.
+- Browser verified all 10 panels against actual saved project data. Registered source reads display the exact hash/revision/line, source links open the evidence document, and the native assistant persisted a new question with the original source/stage context after a different workflow step was selected. Actual research_status and research_source tool activities completed, and the assistant returned a source citation. The project remained ready at revision 2 with zero runs: asking and selection did not start research.
+- Checked the real 390px narrow layout (390px document width) and functional Evidence/Assistant routes; restored viewport override. Run controls shortcut opens the existing start/pause/cancel/resume/import/recovery paths. No research was started just for display.
+
+The running host retains its existing scripted qualification model adapter. This verifies real native transport, saved artifacts, backend context and UI wiring, not external-model reasoning or a new scientific run. No example projects or canned answers are embedded in the production client. Model routing, Conductor policy and research execution behavior were not changed.
+
+Evidence: `outputs/production-c/{installed,served,native-chat,browser,final-state}.json`, `check.log`, `installed-record.png`, `installed-source-chat.png`.

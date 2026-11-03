@@ -156,6 +156,209 @@ window.__ModuleLoader__.load({
         h("pre", { className: "rs-pre" }, JSON.stringify(value, null, 2)),
       );
     }
+    // BEGIN GENERATED RESEARCH COMPONENTS
+    /* Embedded inside the native client factory; React, h and label are host supplied. */
+    function ResearchExplorerIcon({name}) {
+      const path = d => h('path', {d});
+      const sheet = [path('M4 2h5l3 3v9H4z'),path('M9 2v3h3')];
+      const shapes = {
+        chevron:[path('m6 4 4 4-4 4')],
+        folder:[path('M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.4 1.5h5.1A1.5 1.5 0 0 1 14 6v6.5H2z')],
+        file:sheet,
+        code:[...sheet,path('m7 8-1 1 1 1m2-2 1 1-1 1')],
+        text:[...sheet,path('M6 8h4M6 10h4')],
+        image:[...sheet,path('m5 12 2-3 2 2 1-1 1 2')],
+        search:[h('circle',{cx:7,cy:7,r:4.5}),path('m10.5 10.5 3 3')],
+        close:[path('m4 4 8 8M12 4l-8 8')],
+        attach:[path('m6 10 4.5-4.5a2 2 0 0 1 2.8 2.8l-5.7 5.6a3 3 0 0 1-4.2-4.2L9 4.1a1 1 0 0 1 1.4 1.4L5.5 10.4')]
+      };
+      return h('svg',{className:'rs-tree-icon',width:15,height:15,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},...(shapes[name] || shapes.file));
+    }
+    function ResearchExplorerDisclosure({name,initialOpen,forceOpen,className,children,count,current}) {
+      const [open,setOpen] = React.useState(initialOpen);
+      const expanded = forceOpen || open;
+      const contentId = React.useId();
+      return h('div',{className:`rs-tree-disclosure ${className || ''}`},
+        h('button',{type:'button',className:`rs-tree-folder-toggle${current?' rs-tree-current':''}`,'aria-expanded':expanded,'aria-controls':contentId,onClick:()=>setOpen(!open),title:name},
+          h('span',{className:`rs-tree-chevron${expanded?' rs-tree-expanded':''}`},h(ResearchExplorerIcon,{name:'chevron'})),
+          h(ResearchExplorerIcon,{name:'folder'}),h('span',{className:'rs-tree-folder-name'},name),
+          count != null && h('span',{className:'rs-tree-count'},count)),
+        h('div',{id:contentId,className:'rs-tree-nested',hidden:!expanded},expanded ? children : null));
+    }
+    function ResearchExplorer({files=[],preview,selectedStage,onOpen=()=>{},onAttach=()=>{}}) {
+      const [grouped,setGrouped] = React.useState(false);
+      const [query,setQuery] = React.useState('');
+      const filterRef = React.useRef(null);
+      const search = query.trim().toLowerCase();
+      const entries = Array.isArray(files) ? files.filter(file=>file && typeof file.path==='string' && file.path) : [];
+      const matching = entries.filter(file=>!search || file.path.toLowerCase().includes(search));
+      const versions = new Map();
+      for (const file of entries) versions.set(file.path,(versions.get(file.path)||0)+1);
+      const knownStages = ['protocol','limitations','seeds','baseline','subset','full','evolution','selection','ablation','ablation_refinement','meta_refinement','specification','draft','writing','review','rebuttal','meta_review','audit','reproduction','export'];
+      const stageKey = file => knownStages.includes(file.stage) ? file.stage : 'registered';
+      const identity = file => JSON.stringify([file.path,file.sha256 || '',file.runId || '']);
+      const selectedIdentity = preview && !preview.error ? JSON.stringify([preview.path,preview.hash || preview.sha256 || '',preview.sourceRunId || preview.runId || '']) : null;
+      const size = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`;
+      const clear = () => {setQuery('');filterRef.current?.focus();};
+      const buildTree = list => {
+        const root = {folders:new Map(),files:[],current:false};
+        for (const file of list) {
+          let node = root;
+          const parts = file.path.split('/').filter(Boolean);
+          for (const part of parts.slice(0,-1)) {
+            if (!node.folders.has(part)) node.folders.set(part,{folders:new Map(),files:[],current:false});
+            node = node.folders.get(part);
+            if (selectedStage && file.stage===selectedStage) node.current=true;
+          }
+          node.files.push(file);
+        }
+        return root;
+      };
+      const renderFile = (file,index) => {
+        const filename = file.path.split('/').filter(Boolean).pop() || file.path;
+        const selected = selectedIdentity===identity(file);
+        const multiple = versions.get(file.path)>1;
+        const versionLabel = `${file.sha256 ? file.sha256.slice(0,8) : 'Hash unrecorded'}${file.runId ? ` · ${file.runId}` : ''}${file.revision!=null ? ` · rev ${file.revision}` : ''}`;
+        const title = `${file.path}${file.sha256 ? ` (${file.sha256})` : ''}${file.runId ? ` · run ${file.runId}` : ''}`;
+        const icon = /\.(py|js|jsx|ts|tsx|sh|json|yaml|yml|ipynb|toml|csv)$/i.test(filename) ? 'code' : /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(filename) ? 'image' : /\.(md|txt|pdf|tex|docx)$/i.test(filename) ? 'text' : 'file';
+        return h('div',{className:`rs-tree-file${selected?' rs-tree-selected':''}`,key:`${identity(file)}:${index}`},
+          h('button',{type:'button',className:'rs-tree-open',title,'aria-label':`Open evidence ${file.path}${file.sha256 ? ', version '+file.sha256 : ''}${file.runId ? ', run '+file.runId : ''}`,'aria-current':selected?'true':undefined,onClick:()=>onOpen(file)},
+            h(ResearchExplorerIcon,{name:icon}),h('span',{className:'rs-tree-file-copy'},h('span',{className:'rs-file-name rs-tree-filename'},filename),multiple && h('span',{className:'rs-tree-version',title},versionLabel)),
+            Number.isFinite(file.bytes) && file.bytes>=0 && h('span',{className:'rs-tree-size'},size(file.bytes))),
+          h('button',{type:'button',className:'rs-tree-attach',title:`Attach ${title}`,'aria-label':`Attach ${file.path}${file.sha256 ? ', version '+file.sha256 : ''}${file.runId ? ', run '+file.runId : ''}`,onClick:()=>onAttach(file)},h(ResearchExplorerIcon,{name:'attach'})));
+      };
+      const renderTree = (node,prefix,depth=0) => h(React.Fragment,null,
+        ...[...node.folders].sort(([a],[b])=>a.localeCompare(b)).map(([name,child])=>h(ResearchExplorerDisclosure,{key:`${prefix}/${name}`,name,initialOpen:depth===0 || child.current,forceOpen:!!search},renderTree(child,`${prefix}/${name}`,depth+1))),
+        ...node.files.slice().sort((a,b)=>a.path.localeCompare(b.path)).map(renderFile));
+      const groups = [...new Set(matching.map(stageKey))].sort((a,b)=>(a==='registered'?999:knownStages.indexOf(a))-(b==='registered'?999:knownStages.indexOf(b)));
+      return h('section',{className:'rs-tree','aria-label':'Project file explorer'},
+        h('div',{className:'rs-tree-controls'},
+          h('div',{className:'rs-tree-heading'},h('strong',null,'File tree'),h('span',{className:'rs-tree-count'},entries.length)),
+          h('label',{className:'rs-tree-toggle'},h('span',null,'Group by stage'),h('input',{type:'checkbox',checked:grouped,onChange:event=>setGrouped(event.target.checked)})),
+          h('div',{className:'rs-tree-search'},h(ResearchExplorerIcon,{name:'search'}),h('input',{ref:filterRef,type:'search',value:query,placeholder:'Filter files','aria-label':'Filter files',onChange:event=>setQuery(event.target.value)}),query && h('button',{type:'button','aria-label':'Clear file filter',onClick:clear},h(ResearchExplorerIcon,{name:'close'})))),
+        h('div',{className:'rs-tree-scroll'},!entries.length ? h('div',{className:'rs-tree-empty'},h('strong',null,'No registered files'),h('span',null,'Import sources or run a research stage to register project evidence.')) : !matching.length ? h('div',{className:'rs-tree-empty'},h('strong',null,'No matching files'),h('span',null,'Try a filename or folder path.'),h('button',{type:'button',onClick:clear},'Clear filter')) : grouped ? groups.map(stage=>{
+          const stageFiles = matching.filter(file=>stageKey(file)===stage);
+          const title = stage==='registered' ? 'Registered evidence' : label(stage).replace(/^./,value=>value.toUpperCase());
+          return h(ResearchExplorerDisclosure,{key:stage,name:title,className:'rs-tree-stage',count:stageFiles.length,initialOpen:stage===selectedStage || stage==='registered',current:stage===selectedStage,forceOpen:!!search},renderTree(buildTree(stageFiles),stage));
+        }) : renderTree(buildTree(matching),'project')),
+        h('div',{className:'rs-tree-footer'},search ? `${matching.length} of ${entries.length} file versions` : `${entries.length} registered file ${entries.length===1?'version':'versions'}`));
+    }
+    const explorerCss = `
+    .rs-tree{display:flex;flex-direction:column;min-width:0;width:100%;min-height:0;color:var(--ink);background:var(--panel);font-size:12px;line-height:1.4}
+    .rs-tree *{box-sizing:border-box}.rs-tree .rs-tree-icon{display:block;flex:none}.rs-tree .rs-tree-controls{padding:12px 5px 10px}.rs-tree .rs-tree-heading{display:flex;align-items:center;justify-content:space-between;margin:0 3px 12px}.rs-tree .rs-tree-heading strong{font-weight:650}.rs-tree .rs-tree-count{font-size:11px;color:var(--caption);font-variant-numeric:tabular-nums}.rs-tree .rs-tree-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 3px 10px;color:var(--muted);cursor:pointer}.rs-tree .rs-tree-toggle input{width:14px;height:14px;margin:0;accent-color:var(--accent)}
+    .rs-tree .rs-tree-search{display:flex;align-items:center;gap:7px;min-width:0;padding:3px 7px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--caption)}.rs-tree .rs-tree-search:focus-within{outline:2px solid var(--accent);outline-offset:1px}.rs-tree .rs-tree-search input{width:100%;min-width:0;padding:3px 0;border:0;background:transparent;border-radius:0;outline:none;color:var(--ink);font:inherit}.rs-tree .rs-tree-search input::-webkit-search-cancel-button{display:none}.rs-tree .rs-tree-search button{padding:2px;border:0;background:transparent;display:grid;place-items:center;color:var(--muted)}
+    .rs-tree .rs-tree-scroll{flex:1;min-height:0;overflow:auto;padding:0 0 12px}.rs-tree .rs-tree-folder-toggle{display:flex;align-items:center;gap:5px;width:100%;min-width:0;text-align:left;border:0;border-radius:8px;padding:5px;color:var(--muted);background:transparent;cursor:pointer;font:inherit}.rs-tree .rs-tree-folder-toggle:hover,.rs-tree .rs-tree-file:hover,.rs-tree .rs-tree-file:focus-within{background:var(--raised)}.rs-tree .rs-tree-folder-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rs-tree .rs-tree-chevron{display:block;color:var(--caption)}.rs-tree .rs-tree-expanded{transform:rotate(90deg)}.rs-tree .rs-tree-nested{padding-left:12px}.rs-tree .rs-tree-nested[hidden]{display:none}.rs-tree .rs-tree-stage>.rs-tree-folder-toggle{font-weight:600}.rs-tree .rs-tree-current{color:var(--ink);box-shadow:inset 2px 0 var(--accent)}
+    .rs-tree .rs-tree-file{display:flex;align-items:center;min-width:0;border-radius:8px;margin:1px 0}.rs-tree .rs-tree-open{display:flex;align-items:center;gap:7px;min-width:0;flex:1;text-align:left;padding:5px 3px 5px 20px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;font:inherit}.rs-tree .rs-tree-file-copy{display:flex;flex:1;flex-direction:column;min-width:0}.rs-tree .rs-tree-filename,.rs-tree .rs-tree-version{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rs-tree .rs-tree-version{font-size:10px;color:var(--caption)}.rs-tree .rs-tree-size{font-size:10px;flex:none;color:var(--caption);font-variant-numeric:tabular-nums}.rs-tree .rs-tree-selected{background:color-mix(in srgb,var(--accent) 16%,var(--panel))}.rs-tree .rs-tree-selected .rs-tree-open{color:var(--ink)}.rs-tree .rs-tree-selected .rs-tree-open>.rs-tree-icon{color:var(--accent)}.rs-tree .rs-tree-attach{display:grid;place-items:center;flex:none;width:26px;min-height:28px;padding:4px;border:0;border-radius:8px;background:transparent;color:var(--caption);cursor:pointer}.rs-tree .rs-tree-attach:hover{background:var(--raised);color:var(--ink)}
+    .rs-tree button:focus-visible,.rs-tree input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.rs-tree .rs-tree-empty{display:flex;flex-direction:column;gap:6px;padding:20px 8px;color:var(--caption)}.rs-tree .rs-tree-empty strong{color:var(--muted)}.rs-tree .rs-tree-empty button{align-self:flex-start;color:var(--accent);background:transparent;border:0;padding:3px 0}.rs-tree .rs-tree-footer{padding:9px 8px;border-top:1px solid var(--line);font-size:10px;color:var(--caption)}
+    `;
+
+    // Embedded inside the native client factory; all records come from its project snapshot.
+    const RESEARCH_STAGE_DEFS = [
+      ['protocol','Protocol','Setup'],['limitations','Limitations','Literature'],['seeds','Seed ideas','Literature'],
+      ['baseline','Baseline','Experiments'],['subset','Subset trials','Experiments'],['full','Full benchmarks','Experiments'],
+      ['evolution','Evolution','Ideas'],['selection','Selection','Ideas'],['ablation','Ablation','Ablations'],
+      ['ablation_refinement','Ablation refinement','Ablations'],['draft','Draft','Manuscript'],['review','Peer review','Reviews'],
+      ['rebuttal','Rebuttal','Reviews'],['meta_review','Meta-review','Reviews'],['meta_refinement','Meta refinement','Reviews'],
+      ['audit','Integrity audit','Audits'],['complete','Complete','Exports'],
+    ].map(([id,label,section])=>({id,label,section}));
+    const researchPanelCss = `
+    .rs-stage-deck{margin:16px 0 26px}.rs-stage-track{display:flex;flex-direction:column;position:relative;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}.rs-stage-entry{position:relative;border-bottom:1px solid var(--line)}.rs-stage-entry:last-child{border-bottom:0}.rs-stage-entry::before{content:'';position:absolute;left:25px;top:32px;bottom:-8px;border-left:1px solid var(--line);z-index:0}.rs-stage-entry:last-child::before{display:none}.rs-stage-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bg);padding:8px 0 12px}.rs-stage-toolbar strong{font-size:13px}.rs-stage-toolbar button{font-size:12px}.rs .rs-stage-card{display:flex;align-items:center;text-align:left;gap:12px;min-height:40px;width:100%;padding:8px 14px;background:var(--panel);border:0;border-radius:0;position:relative;font-size:12px}.rs .rs-stage-card[aria-pressed=true]{background:var(--raised);box-shadow:inset 2px 0 var(--accent)}.rs-stage-number{font-size:10px;color:var(--caption);letter-spacing:.08em;min-width:22px;position:relative;background:var(--panel);z-index:1;text-align:center}.rs-stage-name{font-size:12px;font-weight:600}.rs-stage-state{font-size:11px;color:var(--muted);margin-left:auto}.rs-stage-card[data-state=Failed]{border-style:dashed}.rs-stage-detail{position:relative;background:var(--panel);padding:4px 18px 16px 48px;font-size:12px}.rs-stage-detail h3{margin:0}.rs-stage-context{font-size:11px;color:var(--caption);overflow-wrap:anywhere}.rs-stage-actions,.rs-paper-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.rs-paper-header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.rs-paper-stack{display:grid;gap:10px;margin:12px 0 24px}.rs-paper-card{padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}.rs-paper-card h3{margin:0 0 6px}.rs-paper-card p{margin:6px 0}.rs-paper-meta{font-size:11px;color:var(--caption);overflow-wrap:anywhere}.rs-paper-excerpt{margin:12px 0;padding-left:12px;border-left:1px solid var(--accent);white-space:pre-wrap;color:var(--muted)}.rs-paper-empty{padding:16px;border:1px dashed var(--line);border-radius:8px;color:var(--caption);margin:10px 0}.rs .rs-paper-file{text-align:left;overflow-wrap:anywhere;max-width:100%;font-size:11px}.rs-stage-detail details,.rs-paper-card details{margin-top:10px}.rs-paper-heading{margin-top:20px!important}@media(max-width:600px){.rs-stage-toolbar{flex-wrap:wrap}.rs .rs-stage-card{padding:8px 10px;gap:8px}.rs-stage-detail{padding-left:40px}.rs-paper-header{display:block}}`;
+    function researchRunRecords(project,run,key) {
+      return run ? asArray(project?.[key]).filter(item=>item.runId===run.id) : [];
+    }
+    function deriveStageState(project,run,stageId) {
+      if (!run) return 'Not started';
+      if (stageId==='complete' && run.status==='completed_unverified') return 'Completed (unverified)';
+      if (stageId==='complete' && ['complete','completed','succeeded'].includes(run.status)) return 'Completed';
+      const attempt=asArray(run.attempts).filter(a=>a.stage===stageId).at(-1);
+      const names={complete:'Completed',completed:'Completed',succeeded:'Completed',failed:'Failed',execution_error:'Failed',error:'Failed',cancelled:'Cancelled',canceled:'Cancelled',running:'Running',paused:'Paused',checkpointed:'Checkpointed',interrupted:'Interrupted',pending:'Pending',queued:'Queued'};
+      if (attempt) return names[attempt.status] ?? 'Unknown';
+      if (researchRunRecords(project,run,'stages').some(s=>s.stage===stageId && (!s.status || ['complete','completed','succeeded'].includes(s.status)))) return 'Completed';
+      if (run.stage===stageId) return ({running:'Running',paused:'Paused',cancelled:'Cancelled',failed:'Failed',execution_error:'Failed',pausing:'Pausing',waiting_for_checkpoint:'Waiting for checkpoint'})[run.status] ?? 'Unknown';
+      return 'Pending';
+    }
+    function researchFiles(project,run,stage) {
+      const seen=new Set();
+      return [...asArray(project?.fileVersions),...asArray(project?.files)].filter(f=>{
+        if(f.stage!==stage || (f.runId!=null && f.runId!==run?.id)) return false;
+        const key=JSON.stringify([f.path,f.sha256,f.runId,f.stage]);
+        if(seen.has(key)) return false; seen.add(key);return true;
+      });
+    }
+    function researchFileFor(project,run,path,sha256) {
+      const sharedSource=sha256 && asArray(project?.sources).some(s=>s.runId==null && s.artifact===path && s.sha256===sha256);
+      const all=[...asArray(project?.fileVersions),...asArray(project?.files)].filter(f=>f.path===path && (sharedSource || f.runId==null || f.runId===run?.id) && (!sha256 || f.sha256===sha256));
+      return all.find(f=>f.runId===run?.id) ?? all.at(-1);
+    }
+    function ResearchFileButton({file,onOpen}) {
+      return h('button',{type:'button',className:'rs-paper-file',onClick:()=>onOpen?.(file),title:[file.path,file.sha256,file.runId ?? 'Shared project file'].filter(Boolean).join(' · ')},file.path, file.sha256 ? ` · ${file.sha256.slice(0,12)}` : '',file.runId==null ? ' · Shared' : '');
+    }
+    function ResearchStageDeck({project,run,runId,selectedStage,onSelect,onAsk,onOpen}) {
+      const stageId=RESEARCH_STAGE_DEFS.some(s=>s.id===selectedStage) ? selectedStage : run?.stage ?? 'protocol';
+      const definition=RESEARCH_STAGE_DEFS.find(s=>s.id===stageId) ?? {id:stageId,label:label(stageId)};
+      const stageRef=React.useRef(null);
+      React.useEffect(()=>{stageRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({block:'nearest'});},[stageId,runId]);
+      const attempts=asArray(run?.attempts).filter(a=>a.stage===stageId);
+      const records=researchRunRecords(project,run,'stages').filter(s=>s.stage===stageId);
+      const files=researchFiles(project,run,stageId);
+      const state=deriveStageState(project,run,stageId);
+      const detail=h('div',{className:'rs-stage-detail'},
+          h('p',{className:'rs-stage-context'},`Run: ${run?.id || runId || 'Not started'} · Current step: ${run ? label(run.stage ?? 'unknown') : 'Not started'}`),
+          h('p',null,`${attempts.length} saved attempt${attempts.length===1?'':'s'} · ${records.length} accepted record${records.length===1?'':'s'} · ${files.length} registered file${files.length===1?'':'s'}`),
+          !attempts.length && !records.length ? h('p',{className:'rs-paper-meta'},'No attempt or accepted record saved for this step in the selected run.') : null,
+          ...records.map((record,i)=>h('details',{key:record.id ?? `record-${i}`},h('summary',null,`Accepted record ${i+1}${record.at ? ` · ${record.at}` : ''}`),h(Record,{value:record.packet ?? record}),h(Advanced,{value:record}))),
+          ...attempts.map((attempt,i)=>h('details',{key:attempt.id ?? `attempt-${i}`},h('summary',null,`Attempt ${i+1} · ${label(attempt.status ?? 'unknown')}${attempt.startedAt ? ` · ${attempt.startedAt}` : ''}`),h(Record,{value:attempt}))),
+          files.length ? h('div',{className:'rs-stage-actions'},...files.map((file,i)=>h(ResearchFileButton,{key:i,file,onOpen}))) : null);
+      return h('section',{className:'rs-stage-deck',ref:stageRef,'aria-label':'Research workflow'},
+        h('div',{className:'rs-stage-toolbar'},h('strong',null,definition.label,h('span',{className:'rs-paper-meta'},` · ${state}`)),h('button',{type:'button',onClick:()=>onAsk?.(stageId,`Explain the saved evidence and next requirements for ${definition.label} in this run.`)},'Ask about this step')),
+        h('div',{className:'rs-stage-track'},...RESEARCH_STAGE_DEFS.map((s,index)=>h('article',{key:s.id,className:'rs-stage-entry'+(stageId===s.id?' selected':'')},h('button',{type:'button',className:'rs-stage-card','data-stage':s.id,'data-state':deriveStageState(project,run,s.id),'aria-pressed':stageId===s.id,onClick:()=>onSelect?.(s.id)},h('span',{className:'rs-stage-number'},String(index+1).padStart(2,'0')),h('span',{className:'rs-stage-name'},s.label),h('span',{className:'rs-stage-state'},deriveStageState(project,run,s.id))),stageId===s.id ? detail : null))));
+    }
+    function ResearchPaperPanel({view,project,run,runId,onSelect,onAsk,onOpen}) {
+      const stages=researchRunRecords(project,run,'stages');
+      const reviews=researchRunRecords(project,run,'reviews');
+      const ask=(stage,question)=>h('button',{type:'button',onClick:()=>onAsk?.(stage,question)},'Ask about evidence');
+      const empty=(stage,message)=>h('div',{className:'rs-paper-empty'},message,h('div',{className:'rs-paper-actions'},ask(stage,`What evidence is recorded or still needed for ${label(stage)} in this selected run?`)));
+      const fileLink=(path,sha256)=>{const file=researchFileFor(project,run,path,sha256);return file ? h(ResearchFileButton,{file,onOpen}) : null;};
+      const card=(record,index,title,stage)=>h('article',{key:record.id ?? `${stage}-${index}`,className:'rs-paper-card'},h('h3',null,title),h('div',{className:'rs-paper-meta'},`Selected run · ${label(record.stage ?? stage)}`),h(Record,{value:record.packet ?? record}),h('div',{className:'rs-paper-actions'},h('button',{type:'button',onClick:()=>onSelect?.(record.stage ?? stage)},'View step'),ask(record.stage ?? stage,`Explain this ${title} record and its supporting evidence.`)));
+      const section=(title,items,stage)=>h(React.Fragment,null,h('h2',{className:'rs-paper-heading'},title),items.length ? h('div',{className:'rs-paper-stack'},...items.map((r,i)=>card(r,i,`${title} ${i+1}`,stage))) : empty(stage,`No ${title.toLowerCase()} saved for this run.`));
+      let contents;
+      if(view==='Literature') {
+        const scopedLimits=stages.filter(s=>s.stage==='limitations').flatMap(s=>asArray(s.packet?.limitations));
+        const limits=scopedLimits.length ? scopedLimits : researchRunRecords(project,run,'limitations');
+        const sources=asArray(project?.sources).filter(s=>s.runId==null || s.runId===run?.id);
+        const critiques=asArray(run?.attempts).filter(a=>['limitations','seeds'].includes(a.stage));
+        contents=h(React.Fragment,null,h('h2',null,'Imported sources'),sources.length ? h('div',{className:'rs-paper-stack'},...sources.map((source,i)=>h('article',{key:source.id ?? i,className:'rs-paper-card'},h('h3',null,source.title ?? source.artifact),h('div',{className:'rs-paper-meta'},source.runId==null ? 'Shared project source · imported evidence' : 'Selected run source'),h('p',null,`Extraction: ${label(source.extraction?.status ?? 'not recorded')} · Prerequisites: ${label(source.prerequisites ?? 'unverified')}`),h('div',{className:'rs-paper-meta'},source.sha256 ?? 'Hash not recorded'),fileLink(source.artifact,source.sha256),h(Advanced,{value:source})))) : empty('limitations','No imported sources registered.'),
+          h('h2',null,'Source-grounded limitations'),limits.length ? h('div',{className:'rs-paper-stack'},...limits.map((limit,i)=>h('article',{className:'rs-paper-card',key:limit.id ?? i},h('h3',null,limit.id ?? `Limitation ${i+1}`),h('p',null,limit.text),h('span',{className:'rs-status'},limit.verified===true ? 'Verification recorded' : 'Unverified'),limit.excerpt ? h('blockquote',{className:'rs-paper-excerpt'},limit.excerpt) : null,fileLink(limit.source),h(Advanced,{value:limit})))) : empty('limitations','No limitations recorded for the selected run.'),section('Limitation and seed critique traces',critiques,'limitations'));
+      } else if(view==='Ablations') {
+        const packets=[...reviews.filter(r=>['ablation','ablation_refinement'].includes(r.stage)),...researchRunRecords(project,run,'ablations')];
+        const refinements=stages.filter(s=>['ablation_refinement','meta_refinement'].includes(s.stage));
+        const experiments=researchRunRecords(project,run,'experiments').filter(e=>['ablation','ablation_refinement'].includes(e.stage));
+        contents=h(React.Fragment,null,section('Component comparisons',packets,'ablation'),section('Ablation experiment receipts',experiments,'ablation'),section('Method refinement traces',refinements,'ablation_refinement'),run?.ablationDecision ? section('Ablation decision',[run.ablationDecision],'ablation') : null);
+      } else if(view==='Reviews') {
+        const policy=run?.policy ?? project?.policy ?? {};
+        const bounds=[['Maximum review rounds',policy.maxReviewRounds],['Review score threshold',policy.reviewAcceptScore],['Maximum meta refinements',policy.maxMetaRefinements]].filter(([,v])=>v!=null);
+        contents=h(React.Fragment,null,h('div',{className:'rs-paper-card'},h('h3',null,'Configured review bounds'),h('p',null,run?.policy ? 'Selected run policy. These are configured limits, not review results.' : 'Shared project policy. These are configured limits, not review results.'),...bounds.map(([key,value])=>h('p',{key},`${key}: ${value}`)),!bounds.length ? h('p',null,'No review bounds recorded.') : null),section('Peer reviews',reviews.filter(r=>r.stage==='review'),'review'),section('Rebuttal changes',reviews.filter(r=>r.stage==='rebuttal'),'rebuttal'),section('Meta-review decisions',reviews.filter(r=>r.stage==='meta_review'),'meta_review'),section('Meta refinement comparisons',stages.filter(s=>s.stage==='meta_refinement'),'meta_refinement'),section('Review worker traces',asArray(run?.attempts).filter(a=>['review','rebuttal','meta_review','meta_refinement'].includes(a.stage)),'review'));
+      } else contents=empty(run?.stage ?? 'protocol','No paper panel is registered for this view.');
+      return h('section',{className:'rs-paper-panel','aria-label':`${view} evidence`},h('div',{className:'rs-paper-header'},h('h1',null,view),h('span',{className:'rs-paper-meta'},`Run: ${run?.id || runId || 'Not started'}`)),contents);
+    }
+
+    function ResearchIcon({ name = 'file', size = 16 }) {
+      const paths = { file:'M6 3h8l4 4v14H6V3Zm8 0v5h4', chat:'M4 4h16v11H9l-5 4V4Z', close:'m6 6 12 12M18 6 6 18', attach:'m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8', records:'M5 4h14v16H5V4Zm4 4h6m-6 4h6m-6 4h4' };
+      return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:paths[name]||paths.file}));
+    }
+    function ResearchContext({ context, onRemove }) {
+      return context ? h('div',{className:'rs-context','aria-label':'Attached research context'},h(ResearchIcon,{name:context.artifact?'file':'records',size:14}),h('span',{title:context.artifact||context.stage},context.artifact?.split('/').pop()||label(context.stage),h('small',null,`Run ${context.runId||'not selected'}${context.artifactHash?' · '+context.artifactHash.slice(0,8):''}${context.artifactRevision!=null?' · revision '+context.artifactRevision:''}`)),h('button',{type:'button','aria-label':'Remove attached context',onClick:onRemove},h(ResearchIcon,{name:'close',size:12}))) : null;
+    }
+    const productionDeskCss = `
+    .rs{container-type:inline-size;font-size:13px;--caption:var(--dsw-alias-label-caption,#a7adb6)}.rs *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}.rs ::selection{background:var(--accent);color:var(--bg)}.rs button{display:inline-flex;align-items:center;justify-content:center;gap:6px}.rs svg{flex:none;vertical-align:middle}.rs-body{grid-template-columns:250px minmax(0,1fr) var(--chat-width,340px);gap:0;padding:0;background:var(--bg)}.rs[data-chat-open=false] .rs-body{grid-template-columns:250px minmax(0,1fr)}.rs-rail{border:0;border-right:1px solid var(--line);border-radius:0;padding:0;display:flex;flex-direction:column;overflow:hidden}.rs-rail-project{padding:13px 12px 14px;border-bottom:1px solid var(--line);gap:7px;flex:none}.rs-rail-project>strong{font-size:11px;color:var(--muted);font-weight:500}.rs-rail-project select{font-size:12px;padding:6px}.rs-rail-project button{font-size:11px;padding:4px}.rs-tree{flex:1;min-height:120px;padding:0 8px}.rs-main{padding:0;border:0;border-radius:0;display:flex;flex-direction:column;overflow:hidden;min-width:0}.rs-main-inner{width:100%;flex:1;overflow:auto;padding:22px 24px 48px;margin:0;max-width:none}.rs-panel-nav{display:flex;overflow-x:auto;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);height:40px;flex:none}.rs .rs-panel-nav button{padding:0;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--caption);font-size:11px;white-space:nowrap;flex:none}.rs .rs-panel-nav button[aria-current=true]{color:var(--ink);border-bottom-color:var(--accent)}.rs-document-tabs{height:39px;display:flex;align-items:stretch;overflow-x:auto;background:var(--panel);border-bottom:1px solid var(--line);padding:0 10px;gap:6px;flex:none}.rs-document-tabs>button,.rs-doc-tab{border:0;border-radius:0;border-bottom:2px solid transparent;font-size:11px;display:flex;align-items:center;white-space:nowrap;background:none;flex:none}.rs-document-tabs>button[aria-current=true],.rs-doc-tab.active{border-bottom-color:var(--accent)}.rs-doc-tab button{border:0;background:none;padding:5px;font-size:11px}.rs-document-tabs>button{padding:0 10px}.rs h1{font-size:20px;margin:0 0 8px;letter-spacing:-.025em}.rs-question{font-size:14px;max-width:72ch;margin-bottom:18px}.rs-run-management{margin-top:24px;border-top:1px solid var(--line);padding-top:10px}.rs-run-management>summary{font-size:12px;color:var(--muted);padding:10px 0}.rs-run-management>div{padding-top:14px}.rs-chat{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--panel)}.rs-chat-head{padding:12px 16px;min-height:62px}.rs-chat-head details{display:inline-block;float:right}.rs-chat-head summary{font-size:10px}.rs-chat-head>.rs-small{font-size:10px;margin-top:4px}.rs-messages{padding:20px 16px}.rs-message{margin-bottom:24px}.rs-message>strong{font-size:11px;color:var(--muted);margin-bottom:10px}.rs-rich{font-size:13px;line-height:1.75}.rs-message.user{max-width:92%;padding:9px 12px;background:var(--raised);border-radius:12px 12px 4px 12px}.rs-message.user>strong{display:none}.rs-compose{border:0;padding:10px 12px 12px;background:var(--panel)}.rs-compose textarea{border:0;border-radius:0;background:transparent;padding:8px 1px;min-height:64px;font-size:13px}.rs-compose form{border:1px solid var(--line);border-radius:13px;background:var(--raised);padding:10px}.rs-compose .rs-row{margin-top:8px}.rs-compose .rs-small{font-size:10px}.rs-context{display:flex;align-items:center;gap:7px;border-radius:8px;padding:7px 8px;background:color-mix(in srgb,var(--accent) 15%,var(--panel));font-size:11px;margin-bottom:6px}.rs-context>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rs-context small{display:block;font-size:9px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}.rs-context button{border:0;background:none;padding:3px}.rs-attach-selection{font-size:10px!important;border:0!important;background:none!important;padding:0!important;color:var(--muted)!important}.rs-preview{margin:0;border:0;border-radius:0;padding:0;background:var(--bg)}.rs-preview>.rs-row{padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:10px}.rs-preview>.rs-row>strong{font-size:14px}.rs-preview .rs-pre{padding:16px;border-radius:12px;background:var(--panel);line-height:1.8}.rs-preview button{font-size:11px}.rs-tools{margin:8px 0;font-size:11px}.rs-tools summary{font-size:11px;color:var(--muted)}.rs-head{min-height:46px}.rs-head button{font-size:11px}.rs-brand{font-size:13px;display:flex;align-items:center;gap:7px}.rs-warn{border-left-width:1px;border-radius:12px}.rs-paper-excerpt{border-left-width:1px}.rs-source-identity{font-size:11px}.rs .rs-tree-open{justify-content:start}.rs-tree .rs-file-name{font-size:12px}.rs[data-source-open=true] .rs-panel-nav{display:none}.rs-paper-header>div{min-width:0}.rs-record-value{overflow-wrap:anywhere}
+    .rs-stage-track{border:0;border-radius:0;overflow:visible;background:transparent;padding-left:23px;gap:7px}.rs-stage-track::before{content:'';position:absolute;left:6px;top:20px;bottom:20px;border-left:1px solid var(--line)}.rs-stage-entry,.rs-stage-entry:last-child{border:1px solid var(--line);border-radius:12px;background:var(--panel)}.rs-stage-entry::before{left:-22px;top:16px;bottom:auto;width:7px;height:7px;border:1px solid var(--caption);border-radius:50%;background:var(--bg)}.rs-stage-entry:last-child::before{display:block}.rs-stage-entry.selected{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--panel))}.rs-stage-entry.selected::before{background:var(--accent);border-color:var(--accent)}.rs .rs-stage-card{background:transparent;border-radius:12px;gap:8px;padding:10px 11px}.rs .rs-stage-card[aria-pressed=true]{box-shadow:none;background:transparent}.rs-stage-number{min-width:14px;letter-spacing:0;background:transparent}.rs-stage-detail{padding:0 15px 15px 33px;background:transparent}.rs-stage-toolbar{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--raised);margin-bottom:18px}.rs-stage-toolbar button{font-size:11px}.rs-paper-header{flex-wrap:wrap}.rs-paper-header .rs-paper-meta{min-width:0;overflow-wrap:anywhere}
+    @media(max-width:1100px){.rs-body{grid-template-columns:225px minmax(0,1fr) minmax(300px,min(var(--chat-width,340px),340px))}.rs[data-chat-open=false] .rs-body{grid-template-columns:225px minmax(0,1fr)}.rs-main-inner{padding:18px 16px 36px}.rs-panel-nav{gap:14px;padding:0 16px}}
+    @media(max-width:800px){.rs-body,.rs[data-chat-open=false] .rs-body{display:block;padding:0;overflow:hidden}.rs-main-inner{padding:18px 14px 36px;flex:1;min-height:0;overflow:auto}.rs-rail,.rs-main,.rs-chat,.rs[data-chat-open=false] .rs-chat{display:none;height:100%;border:0}.rs[data-mobile=report] .rs-main{display:flex;flex-direction:column}.rs[data-mobile=evidence] .rs-rail{display:flex;flex-direction:column;overflow:hidden}.rs[data-mobile=chat] .rs-chat{display:flex;flex-direction:column}.rs .rs-compose textarea{font-size:16px}.rs-tree{min-height:0}.rs-head .rs-mobile-nav button{font-size:12px}}
+    @container(max-width:800px){.rs-head{flex-wrap:wrap}.rs .rs-mobile-nav{display:flex;gap:4px;width:100%;order:1}.rs-mobile-nav button{flex:1}.rs .rs-desktop{display:none!important}.rs .rs-mobile{display:block}.rs-body,.rs[data-chat-open=false] .rs-body{display:block;padding:0;overflow:hidden}.rs-main-inner{width:100%;padding:18px 14px;flex:1;min-height:0;overflow:auto}.rs-rail,.rs-main,.rs-chat,.rs[data-chat-open=false] .rs-chat{display:none;height:100%;border:0}.rs[data-mobile=report] .rs-main{display:flex;flex-direction:column}.rs[data-mobile=evidence] .rs-rail{display:flex;flex-direction:column;overflow:hidden}.rs[data-mobile=chat] .rs-chat{display:flex;flex-direction:column}.rs-compose textarea{font-size:16px}.rs-tree{min-height:0}}
+    @media(prefers-reduced-motion:reduce){.rs *{transition:none!important}}
+    `;
+
+    // END GENERATED RESEARCH COMPONENTS
     function Studio() {
       const ctx = pluginContext;
       const [projects, setProjects] = useState([]),
@@ -175,7 +378,11 @@ window.__ModuleLoader__.load({
         [sourcePath, setSourcePath] = useState(""),
         [mobile, setMobile] = useState("report"),
         [chatOpen, setChatOpen] = useState(true),
-        [chatWidth, setChatWidth] = useState(390);
+        [chatWidth, setChatWidth] = useState(340),
+        [selectedStage, setSelectedStage] = useState(""),
+        [draftContext, setDraftContext] = useState(null),
+        [documents, setDocuments] = useState([]),
+        [controlsOpen, setControlsOpen] = useState(false);
       const [title, setTitle] = useState(""),
         [question, setQuestion] = useState(""),
         [cwd, setCwd] = useState(""),
@@ -190,6 +397,8 @@ window.__ModuleLoader__.load({
         chatKey = useRef(null),
         blobUrl = useRef(null),
         session = useRef(currentResearch(ctx));
+      const controlsRef = useRef(null);
+      useEffect(() => {if (controlsOpen) controlsRef.current?.scrollIntoView?.({block:"start"});}, [controlsOpen,view,preview]);
       function showError(e) {
         setError(`${e.code ? e.code + ": " : ""}${e.message || e}`);
       }
@@ -213,6 +422,9 @@ window.__ModuleLoader__.load({
         setProject(null);
         setMessages({ messages: [], tools: [] });
         setDraft("");
+        setDraftContext(null);
+        setSelectedStage("");
+        setDocuments([]);
         chatKey.current = null;
         setPreview(null);
         setRunId("");
@@ -354,14 +566,17 @@ window.__ModuleLoader__.load({
                 .map((f) => f.runId),
             ),
           ];
-          setPreview({
+          const source = {
             ...v,
             line,
             sourceRunId:
               sourceRunId ||
               (matchingRuns.length === 1 ? matchingRuns[0] : undefined),
             url: blobUrl.current,
-          });
+          };
+          setPreview(source);
+          setDocuments(xs => [...xs.filter(d => !(d.path === source.path && d.hash === source.hash && d.sourceRunId === source.sourceRunId)), {path:source.path,hash:source.hash,line:source.line,sourceRunId:source.sourceRunId}]);
+          return source;
         } catch (e) {
           if (
             selection.current === selected &&
@@ -442,33 +657,74 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }
+      function contextSnapshot(overrides = {}) {
+        const source = preview && !preview.loading && !preview.error ? preview : null;
+        const contextRunId = source?.sourceRunId || runId || undefined;
+        const contextRun = asArray(project?.runs).find(r=>r.id===contextRunId);
+        const file = source && evidenceFiles(project).find(f=>f.path===source.path && f.sha256===source.hash && (!source.sourceRunId || f.runId===source.sourceRunId));
+        return {
+          runId: contextRunId,
+          stage: source ? file?.stage || contextRun?.stage || selectedStage || project?.stage : selectedStage || run?.stage || project?.stage,
+          artifact: source?.path,
+          artifactHash: source?.hash,
+          artifactRevision: source?.revision,
+          artifactLine: source?.line,
+          ...overrides,
+        };
+      }
+      function selectStage(stage) {
+        setSelectedStage(stage);
+        if (!draft.trim()) setDraftContext(null);
+        setView("Overview");
+        previewEpoch.current++;
+        setPreview(null);
+        setMobile("report");
+      }
+      function askStage(stage, text, file) {
+        setDraftContext(contextSnapshot({stage, artifact:file?.path, artifactHash:file?.sha256, artifactRevision:file?.revision, artifactLine:undefined}));
+        setDraft(text);
+        chatKey.current = null;
+        setChatOpen(true);
+        setMobile("chat");
+      }
+      async function attachFile(file) {
+        const projectId = selected;
+        const source = await open(file.path, file.sha256, undefined, file.runId);
+        if (!source || selection.current !== projectId) return;
+        setDraftContext(contextSnapshot({runId:file.runId || runId || undefined,stage:file.stage || selectedStage || run?.stage || project?.stage,artifact:source.path,artifactHash:source.hash,artifactRevision:source.revision,artifactLine:source.line}));
+        if (!draft.trim()) setDraft("Explain this evidence and its limits.");
+        chatKey.current = null;
+        setChatOpen(true);
+        setMobile("chat");
+      }
+      function closeSource() {
+        previewEpoch.current++;
+        setPreview(null);
+      }
       async function send() {
-        if (!draft.trim() || !project || messages.running) return;
-        const text = draft.trim();
-        const requestId = chatKey.current || id();
-        chatKey.current = requestId;
+        if (!draft.trim() || !project || messages.running || busy) return;
+        const epoch = selectionEpoch.current;
+        const request = chatKey.current || {requestId:id(),text:draft.trim(),context:draftContext || contextSnapshot()};
+        chatKey.current = request;
+        setDraftContext(request.context);
         setBusy(true);
         try {
           await api("chat", {
             projectId: project.id,
-            text,
-            requestId,
-            runId: runId || undefined,
-            stage: run?.stage || project.stage,
-            artifact: preview?.path || undefined,
-            artifactHash: preview?.hash || undefined,
-            artifactRevision: preview?.revision,
-            artifactLine: preview?.line,
+            text: request.text,
+            requestId: request.requestId,
+            ...request.context,
             clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           });
-          if (selection.current === project.id) {
+          if (selection.current === project.id && epoch === selectionEpoch.current) {
             setDraft("");
+            setDraftContext(null);
             chatKey.current = null;
             const latest = await api("messages", { projectId: project.id });
-            if (selection.current === project.id) setMessages(latest);
+            if (selection.current === project.id && epoch === selectionEpoch.current) setMessages(latest);
           }
         } catch (e) {
-          setError(
+          if (selection.current === project.id && epoch === selectionEpoch.current) setError(
             `Message outcome may be uncertain. Check the conversation before retrying. ${e.message}`,
           );
         } finally {
@@ -510,6 +766,7 @@ window.__ModuleLoader__.load({
         }
       }
       const run = asArray(project?.runs).find((r) => r.id === runId);
+      const manuscript = !runId || project?.manuscript?.runId === runId ? project?.manuscript : null;
       const cleanup = project?.status === "cleanup_unverified";
       const filtered = (items) =>
         asArray(items).filter((x) => !runId || !x.runId || x.runId === runId);
@@ -566,10 +823,13 @@ window.__ModuleLoader__.load({
           : h("div", { className: "rs-empty" }, empty);
       const tabs = [
         "Overview",
+        "Literature",
         "Trajectory",
         "Ideas",
         "Experiments",
+        "Ablations",
         "Manuscript",
+        "Reviews",
         "Audits",
         "Exports",
       ];
@@ -724,7 +984,7 @@ window.__ModuleLoader__.load({
           React.Fragment,
           null,
           h("div", { className: "rs-small" }, project.title, " / ", view),
-          h("h1", null, view),
+          h("h1", null, view === "Overview" ? "Research record" : view),
           view === "Overview" &&
             h("p", { className: "rs-question" }, project.question),
           h(
@@ -734,7 +994,7 @@ window.__ModuleLoader__.load({
             h(
               "span",
               { className: "rs-small" },
-              `Stage: ${label(project.stage)} · Revision ${project.revision}`,
+              `Stage: ${label(run?.stage || project.stage)} · Revision ${project.revision}`,
             ),
           ),
         );
@@ -1049,6 +1309,12 @@ window.__ModuleLoader__.load({
             h("h2", null, "Run history"),
             rows(asArray(project.runs).slice().reverse(), "No runs yet."),
           );
+        if (view === "Overview")
+          body = h(React.Fragment, null,
+            h(ResearchStageDeck, {project,run,runId,selectedStage:selectedStage || run?.stage || project.stage,onSelect:selectStage,onAsk:askStage,onOpen:f=>open(f.path,f.sha256,undefined,f.runId)}),
+            h("details", {className:"rs-run-management",ref:controlsRef,open:controlsOpen,onToggle:e=>setControlsOpen(e.currentTarget.open)},h("summary",null,"Run controls and project setup"),h("div",null,body)));
+        if (["Literature","Ablations","Reviews"].includes(view))
+          body = h(ResearchPaperPanel,{view,project,run,runId,onSelect:selectStage,onAsk:askStage,onOpen:f=>open(f.path,f.sha256,undefined,f.runId)});
         if (view === "Trajectory")
           body = rows(
             [...filtered(project.events), ...asArray(run?.attempts)],
@@ -1242,7 +1508,7 @@ window.__ModuleLoader__.load({
           body = h(
             React.Fragment,
             null,
-            project.manuscript?.formatting &&
+            manuscript?.formatting &&
               h(
                 "div",
                 { className: "rs-box" },
@@ -1250,13 +1516,13 @@ window.__ModuleLoader__.load({
                 h(
                   "p",
                   null,
-                  project.manuscript.formatting.status === "rendered"
+                  manuscript.formatting.status === "rendered"
                     ? "ICLR 2025 format · Research Studio draft"
-                    : `PDF ${project.manuscript.formatting.status}: ${project.manuscript.formatting.reason || "See rendering receipt"}`,
+                    : `PDF ${manuscript.formatting.status}: ${manuscript.formatting.reason || "See rendering receipt"}`,
                 ),
-                project.manuscript.formatting.pdf &&
-                  openButton(project.manuscript.formatting.pdf),
-                openButton(project.manuscript.formatting.receipt),
+                manuscript.formatting.pdf &&
+                  openButton(manuscript.formatting.pdf),
+                openButton(manuscript.formatting.receipt),
               ),
             rows(
               filtered(project.reviews),
@@ -1298,7 +1564,7 @@ window.__ModuleLoader__.load({
         content = h(
           React.Fragment,
           null,
-          header,
+          !preview && !["Literature","Ablations","Reviews"].includes(view) && header,
           preview &&
             h(
               "section",
@@ -1309,6 +1575,11 @@ window.__ModuleLoader__.load({
                 h("strong", null, preview.path),
                 h("span", { className: "rs-small" }, preview.line || ""),
                 h("span", { className: "rs-spacer" }),
+                h("button", {disabled:!!preview.loading || !!preview.error,onClick:()=>{
+                  setDraftContext(contextSnapshot());
+                  if(!draft.trim()) setDraft("Explain this source and its research context.");
+                  chatKey.current=null;setChatOpen(true);setMobile("chat");
+                }}, h(ResearchIcon,{name:"attach",size:14}), "Ask about source"),
                 h(
                   "button",
                   {
@@ -1359,8 +1630,8 @@ window.__ModuleLoader__.load({
                       ? h("p", null, "Binary source preview is unavailable.")
                       : h("pre", { className: "rs-pre" }, preview.content),
             ),
-          h("hr", { className: "rs-rule" }),
-          body,
+          !preview && h("hr", { className: "rs-rule" }),
+          !preview && body,
         );
       }
       return h(
@@ -1369,19 +1640,21 @@ window.__ModuleLoader__.load({
           className: "rs",
           "data-mobile": mobile,
           "data-chat-open": chatOpen,
+          "data-source-open": !!preview,
           style: { "--chat-width": `${chatWidth}px` },
         },
-        h("style", null, css),
+        h("style", null, css + explorerCss + researchPanelCss + productionDeskCss),
         h(
           "header",
           { className: "rs-head" },
           h(
             "div",
             { className: "rs-brand" },
-            h("span", null, "◈ "),
+            h(ResearchIcon,{name:"records",size:16}),
             "Research Studio",
           ),
           h("span", { className: "rs-spacer" }),
+          project && h("button",{type:"button",onClick:()=>{setView("Overview");closeSource();setControlsOpen(true);setMobile("report");controlsRef.current?.scrollIntoView?.({block:"start"});}},"Run controls"),
           h(
             "div",
             { className: "rs-mobile-nav", "aria-label": "Workspace panels" },
@@ -1472,7 +1745,7 @@ window.__ModuleLoader__.load({
                   {
                     "aria-label": "Run",
                     value: runId,
-                    onChange: (e) => setRunId(e.target.value),
+                    onChange: (e) => {setRunId(e.target.value);setSelectedStage("");if(!draft.trim())setDraftContext(null);},
                   },
                   h("option", { value: "" }, "No run selected"),
                   ...asArray(project.runs).map((r) =>
@@ -1484,49 +1757,17 @@ window.__ModuleLoader__.load({
                   ),
                 ),
             ),
-            h("div", { className: "rs-rail-title" }, "Workspace"),
-            ...tabs.map((t) =>
-              h(
-                "button",
-                {
-                  key: t,
-                  className: "rs-nav",
-                  "aria-current": view === t,
-                  onClick: () => {
-                    setView(t);
-                    setMobile("report");
-                  },
-                },
-                t,
-              ),
-            ),
-            project &&
-              h(
-                "div",
-                null,
-                h("div", { className: "rs-rail-title" }, "Evidence"),
-                ...Object.entries(
-                  filtered(evidenceFiles(project)).reduce((groups, f) => {
-                    const group =
-                      f.stage || f.kind || f.path?.split("/")[0] || "Other";
-                    (groups[group] ||= []).push(f);
-                    return groups;
-                  }, {}),
-                ).map(([group, files]) =>
-                  h(
-                    "details",
-                    { key: group },
-                    h("summary", null, label(group)),
-                    ...files.map((f) => openButton(f.path, f.sha256, f.runId)),
-                  ),
-                ),
-                !filtered(evidenceFiles(project)).length &&
-                  h("div", { className: "rs-small" }, "No files yet"),
-              ),
+            project && h(ResearchExplorer,{files:evidenceFiles(project),preview,selectedStage:selectedStage || run?.stage || project.stage,onOpen:f=>open(f.path,f.sha256,undefined,f.runId),onAttach:attachFile}),
           ),
           h(
             "main",
             { className: "rs-main" },
+            h("div",{className:"rs-document-tabs","aria-label":"Open documents"},
+              h("button",{"aria-current":!preview,onClick:closeSource},h(ResearchIcon,{name:"records",size:14}),"Workspace"),
+              ...documents.map(d=>h("div",{className:"rs-doc-tab"+(preview?.path===d.path&&preview?.hash===d.hash&&preview?.sourceRunId===d.sourceRunId?" active":""),key:d.path+":"+d.hash+":"+d.sourceRunId},
+                h("button",{title:d.path+(d.hash?" · "+d.hash:"")+(d.sourceRunId?" · run "+d.sourceRunId:""),onClick:()=>open(d.path,d.hash,d.line,d.sourceRunId)},h(ResearchIcon,{size:13}),d.path.split("/").pop()),
+                h("button",{"aria-label":"Close document "+d.path,onClick:()=>{setDocuments(xs=>xs.filter(x=>x!==d));if(preview?.path===d.path&&preview?.hash===d.hash&&preview?.sourceRunId===d.sourceRunId)closeSource()}},h(ResearchIcon,{name:"close",size:11}))))),
+            h("nav",{className:"rs-panel-nav","aria-label":"Research panels"},...tabs.map(t=>h("button",{className:"rs-nav",key:t,"aria-current":view===t,onClick:()=>{setView(t);closeSource();setMobile("report")}},t))),
             h("div", { className: "rs-main-inner" }, content),
           ),
           h(
@@ -1605,9 +1846,10 @@ window.__ModuleLoader__.load({
                 ),
               ...asArray(messages.tools).map((t, i) =>
                 h(
-                  "div",
+                  "details",
                   { className: "rs-tools", key: t.id || i },
-                  `${t.name}: ${t.status}`,
+                  h("summary",null,`${t.name}: ${t.status}`),
+                  h(Record,{value:t}),
                 ),
               ),
               messages.disconnected &&
@@ -1618,12 +1860,15 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { className: "rs-compose" },
+              h("form",{onSubmit:e=>{e.preventDefault();send()}},
+              h(ResearchContext,{context:draftContext,onRemove:()=>{setDraftContext(null);chatKey.current=null}}),
               h("textarea", {
                 "aria-label": "Message research assistant",
                 placeholder: "Ask about the selected evidence…",
                 value: draft,
-                disabled: !project,
+                disabled: !project || busy,
                 onChange: (e) => {
+                  if (!draftContext) setDraftContext(contextSnapshot());
                   setDraft(e.target.value);
                   chatKey.current = null;
                 },
@@ -1644,10 +1889,12 @@ window.__ModuleLoader__.load({
                     ? `Context: ${preview.path}`
                     : "Enter to send · Shift+Enter for a new line",
                 ),
+                h("button",{type:"button",className:"rs-attach-selection",disabled:!project || busy,onClick:()=>{setDraftContext(contextSnapshot());chatKey.current=null}},h(ResearchIcon,{name:"attach",size:13}),"Attach selection"),
                 messages.running
                   ? h(
                       "button",
                       {
+                        type:"button",
                         onClick: () =>
                           api("stop", { projectId: project.id }).catch(
                             showError,
@@ -1658,12 +1905,14 @@ window.__ModuleLoader__.load({
                   : h(
                       "button",
                       {
+                        type:"button",
                         className: "rs-primary",
                         disabled: !project || !draft.trim() || busy,
                         onClick: send,
                       },
                       "Send",
                     ),
+              ),
               ),
             ),
           ),
