@@ -107,7 +107,55 @@ window.__ModuleLoader__.load({
       return h("div", { className: "rs-rich" }, parts);
     }
     const css = `
-.rs{--bg:#111820;--panel:#18222c;--raised:#202d38;--line:#354450;--ink:#edf3f3;--muted:#a8bac0;--accent:#8bd7ce;--amber:#e7bd82;color:var(--ink);background:var(--bg);height:100%;min-height:0;display:flex;flex-direction:column;font:14px/1.5 system-ui,sans-serif}.rs *{box-sizing:border-box}.rs button,.rs input,.rs textarea,.rs select{font:inherit}.rs button,.rs select,.rs input,.rs textarea{color:var(--ink);background:#202d38;border:1px solid #40515d;border-radius:6px}.rs button{cursor:pointer;padding:7px 10px}.rs button:hover{border-color:var(--accent)}.rs button:focus-visible,.rs input:focus-visible,.rs textarea:focus-visible,.rs select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.rs button:disabled{opacity:.45;cursor:not-allowed}.rs input,.rs textarea,.rs select{padding:8px;min-width:0}.rs textarea{resize:vertical}.rs a,.rs-link{color:var(--accent)}.rs .rs-link{display:inline;padding:0;border:0;background:none;text-decoration:underline}.rs-head{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);background:#18232c;min-height:62px}.rs-brand{font-size:17px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}.rs-brand span{color:var(--accent)}.rs-head select{max-width:220px}.rs-spacer{flex:1}.rs-small{font-size:12px;color:var(--muted)}.rs-body{display:grid;grid-template-columns:225px minmax(300px,1fr) var(--chat-width,390px);min-height:0;flex:1}.rs[data-chat-open=false] .rs-body{grid-template-columns:225px minmax(300px,1fr)}.rs[data-chat-open=false] .rs-chat{display:none}.rs-rail,.rs-main,.rs-chat{min-width:0;min-height:0;overflow:auto}.rs-rail{border-right:1px solid var(--line);padding:18px 12px;background:#151f28}.rs-rail-title{font-weight:650;padding:0 8px 12px}.rs-rail button{width:100%;text-align:left;background:transparent;border-color:transparent;margin-bottom:3px;overflow-wrap:anywhere}.rs-rail button[aria-current=true],.rs-rail button:hover{background:#263a42;color:#b7eee7}.rs details{margin:6px 0}.rs summary{cursor:pointer;color:var(--muted);padding:7px}.rs-file{font-size:12px;padding-left:18px!important}.rs-main{padding:26px clamp(18px,4vw,56px) 60px}.rs-main-inner{max-width:900px;margin:auto}.rs h1{font-size:30px;line-height:1.15;letter-spacing:-.035em;margin:8px 0 12px}.rs h2{font-size:19px;letter-spacing:-.02em;margin:24px 0 10px}.rs h3{font-size:15px;margin:0 0 6px}.rs p{color:var(--muted)}.rs-status{display:inline-block;border:1px solid #45625f;border-radius:20px;padding:2px 9px;color:var(--accent);font-size:12px}.rs-rule{border:0;border-top:1px solid var(--line);margin:22px 0}.rs-box{padding:15px 17px;border:1px solid var(--line);border-radius:8px;background:#1a2630;margin:10px 0}.rs-box p{margin:5px 0}.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.rs-metric{padding:12px;border-left:2px solid #527d79;background:#1a2630}.rs-metric strong{display:block;overflow-wrap:anywhere}.rs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rs-primary{background:#a1ded5!important;color:#112623!important;border-color:#a1ded5!important;font-weight:700}.rs-warn{border-color:#a57d51;color:#f3d2a3}.rs-error{padding:10px 16px;background:#563533;color:#ffe2db}.rs-chat{display:flex;flex-direction:column;border-left:1px solid var(--line);background:#18232c}.rs-chat-head{padding:17px 18px;border-bottom:1px solid var(--line)}.rs-chat-head strong{font-size:16px}.rs-messages{flex:1;overflow:auto;padding:15px 18px}.rs-message{margin:0 0 18px}.rs-message strong{font-size:12px;color:#aecbc8}.rs-message.user{background:#283b42;padding:10px 12px;border-radius:9px}.rs-rich{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.58}.rs-compose{padding:13px;border-top:1px solid var(--line)}.rs-compose textarea{width:100%;min-height:90px;background:#101b23}.rs-compose .rs-row{justify-content:space-between;margin-top:8px}.rs-empty{padding:28px 0;color:var(--muted)}.rs-form{display:grid;gap:12px;max-width:600px}.rs-form label{display:grid;gap:5px}.rs-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}.rs-preview{border:1px solid #537b77;background:#14232a;border-radius:8px;padding:16px;margin:16px 0}.rs-preview img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:12px auto}.rs-preview iframe{width:100%;height:60vh;background:white;border:0}.rs-table{width:100%;border-collapse:collapse}.rs-table th,.rs-table td{padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.rs-table th{color:var(--muted);font-weight:500;font-size:12px}.rs-tools{font-size:12px;color:var(--amber)}@media(max-width:1100px){.rs-body{grid-template-columns:180px minmax(250px,1fr) minmax(300px,340px)}.rs-main{padding:20px}}@media(max-width:800px){.rs-body{grid-template-columns:1fr}.rs-rail{border-right:0;border-bottom:1px solid var(--line);display:flex;overflow:auto;padding:6px}.rs-rail details{display:none}.rs-rail-title{display:none}.rs-rail button{width:auto;white-space:nowrap}.rs-main{display:none}.rs-chat{display:none;border:0}.rs[data-mobile=report] .rs-main,.rs[data-mobile=chat] .rs-chat{display:flex;flex-direction:column}.rs-mobile{display:block!important}}.rs-mobile{display:none}`;
+.rs{--bg:var(--dsw-alias-bg-base,#151517);--panel:var(--dsw-specific-sidebar-fill,#1b1b1c);--raised:var(--dsw-alias-bg-layer-1,#232324);--raised2:var(--dsw-alias-bg-layer-2,#2c2c2e);--line:var(--dsw-alias-border-l2,#ffffff1f);--line-soft:var(--dsw-alias-border-l1,#ffffff0f);--ink:var(--dsw-alias-label-primary,#f9fafb);--muted:var(--dsw-alias-label-secondary,#cfd3d6);--caption:var(--dsw-alias-label-caption,#81858c);--accent:var(--dsw-alias-link,#7aaaff);color:var(--ink);background:var(--bg);height:100%;min-height:0;display:flex;flex-direction:column;font:13px/1.5 var(--dsh-font-family-text-default,system-ui,sans-serif)}
+.rs *{box-sizing:border-box}.rs button,.rs input,.rs textarea,.rs select{font:inherit;color:inherit}.rs button,.rs select,.rs input,.rs textarea{background:var(--raised);border:1px solid var(--line);border-radius:5px}.rs button{cursor:pointer;padding:6px 10px;transition:background 140ms,border-color 140ms}.rs button:hover{background:var(--raised2)}.rs :focus-visible{outline:2px solid var(--accent);outline-offset:2px}.rs button:disabled{opacity:.45;cursor:not-allowed}.rs input,.rs textarea,.rs select{padding:7px 8px;min-width:0}.rs textarea{resize:vertical}.rs a,.rs-link{color:var(--accent)}.rs .rs-link{color:var(--accent);display:inline;padding:0;border:0;background:none;text-decoration:underline}.rs-head{display:flex;align-items:center;gap:8px;min-height:42px;padding:4px 12px;border-bottom:1px solid var(--line-soft);background:var(--panel)}.rs-brand{font-weight:650;font-size:14px;white-space:nowrap}.rs-brand span{color:var(--accent)}.rs-spacer{flex:1}.rs-small{font-size:12px;color:var(--caption)}.rs-body{display:grid;grid-template-columns:240px minmax(0,1fr) var(--chat-width,390px);min-height:0;flex:1}.rs[data-chat-open=false] .rs-body{grid-template-columns:240px minmax(0,1fr)}.rs[data-chat-open=false] .rs-chat{display:none}.rs-rail,.rs-main,.rs-chat{min-width:0;min-height:0;overflow:auto}.rs-rail{border-right:1px solid var(--line-soft);padding:12px 8px 24px;background:var(--panel)}.rs-rail-project{display:grid;gap:8px;padding:0 4px 12px}.rs-rail-project select,.rs-rail-project button{width:100%;text-align:left}.rs-rail-title{font-weight:650;padding:16px 8px 6px}.rs-rail button.rs-nav,.rs-rail button.rs-file{display:block;width:100%;text-align:left;background:transparent;border-color:transparent;margin:0;padding:6px 8px;line-height:1.25}.rs-rail button[aria-current=true],.rs-rail button.rs-nav:hover,.rs-rail button.rs-file:hover{background:var(--raised2);color:var(--ink)}.rs-rail button[aria-current=true]{box-shadow:inset 2px 0 var(--accent)}.rs details{margin:6px 0}.rs summary{cursor:pointer;color:var(--muted);padding:5px 0}.rs-rail summary{padding:5px 8px}.rs-file{font-size:12px;padding-left:20px!important;overflow:hidden}.rs-file-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rs-file-context{display:block;color:var(--caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}.rs-main{padding:24px 32px 64px}.rs-main-inner{max-width:1080px;margin:0 auto}.rs h1{font-size:20px;line-height:1.3;margin:6px 0 12px;font-weight:650}.rs-question{font-size:17px;line-height:1.5;margin:4px 0 12px;max-width:78ch;color:var(--ink)!important}.rs h2{font-size:15px;margin:28px 0 10px;font-weight:650}.rs h3{font-size:14px;margin:0 0 6px}.rs p{color:var(--muted);max-width:90ch}.rs-status{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 7px;color:var(--muted);font-size:12px}.rs-rule{border:0;border-top:1px solid var(--line-soft);margin:18px 0}.rs-box{padding:12px 0;border:0;border-bottom:1px solid var(--line-soft);margin:0}.rs-box p{margin:6px 0}.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.rs-metric,.rs-grid>div{padding:10px 12px 10px 0;min-width:0}.rs-metric strong,.rs-grid strong{display:block;overflow-wrap:anywhere}.rs-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rs-primary{background:var(--dsw-alias-button-contrast-fill,#f9fafb)!important;color:var(--dsw-alias-label-primary-foreground,#0f1115)!important;border-color:transparent!important;font-weight:650}.rs-warn{padding:12px;border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--raised);margin:12px 0}.rs-error{padding:10px 16px;background:var(--raised2);border-bottom:1px solid var(--line);color:var(--ink)}.rs-chat{display:flex;flex-direction:column;border-left:1px solid var(--line-soft);background:var(--panel)}.rs-chat-head{padding:10px 16px;border-bottom:1px solid var(--line-soft)}.rs-chat-head strong{font-size:14px}.rs-chat-head details{margin:0}.rs-chat-head summary{font-size:12px}.rs-messages{flex:1;overflow:auto;padding:16px}.rs-message{margin:0 0 20px;max-width:100%}.rs-message>strong{display:block;font-size:12px;color:var(--caption);margin-bottom:4px}.rs-message.user{background:var(--dsw-specific-bubble,#2c2c2e);padding:8px 12px;border-radius:8px;margin-left:auto;width:fit-content;max-width:90%}.rs-rich{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px}.rs-compose{padding:12px;border-top:1px solid var(--line-soft)}.rs-compose textarea{width:100%;min-height:68px;background:var(--raised);resize:vertical}.rs-compose .rs-row{justify-content:space-between;margin-top:8px}.rs-compose .rs-small{min-width:0;flex:1;overflow-wrap:anywhere}.rs-source-identity{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.rs-preview strong{overflow-wrap:anywhere}.rs-empty{padding:20px 0;color:var(--caption)}.rs-form{display:grid;gap:12px;max-width:600px}.rs-form label{display:grid;gap:5px}.rs-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--dsh-font-family-code-default,ui-monospace,monospace)}.rs-preview{border:1px solid var(--line);background:var(--raised);padding:12px;margin:16px 0}.rs-preview img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:12px auto}.rs-preview iframe{width:100%;height:60vh;background:white;border:0}.rs-table-wrap{overflow-x:auto}.rs-table{width:100%;border-collapse:collapse;min-width:760px}.rs-table th,.rs-table td{padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}.rs-table th{color:var(--muted);background:var(--raised);font-weight:600;font-size:12px}.rs-tools{font-size:12px;color:var(--caption)}.rs-record{margin:0;padding:4px 0 4px 12px;border-left:1px solid var(--line)}.rs-record-row{display:grid;grid-template-columns:minmax(110px,180px) minmax(0,1fr);gap:8px;padding:3px 0;overflow-wrap:anywhere}.rs-record-nested{display:block}.rs-record-nested>.rs-record-key{display:block}.rs-record-key{color:var(--caption)}.rs-record-value{white-space:pre-wrap}.rs-mobile{display:none}.rs-mobile-nav{display:none}
+@media(max-width:1100px){.rs-body{grid-template-columns:200px minmax(0,1fr) minmax(300px,min(var(--chat-width,390px),340px))}.rs-main{padding:20px}}@media(max-width:800px){.rs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rs-record-row{display:block}.rs-record-key{display:block}.rs-head{flex-wrap:wrap}.rs-mobile-nav{display:flex;gap:4px;width:100%;order:1}.rs-mobile-nav button{flex:1}.rs-body,.rs[data-chat-open=false] .rs-body{display:block;overflow:hidden}.rs-rail,.rs-main,.rs-chat,.rs[data-chat-open=false] .rs-chat{display:none;height:100%;border:0}.rs[data-mobile=evidence] .rs-rail,.rs[data-mobile=report] .rs-main,.rs[data-mobile=chat] .rs-chat,.rs[data-mobile=chat][data-chat-open=false] .rs-chat{display:flex;flex-direction:column}.rs-rail{overflow:auto}.rs-main-inner{width:100%}.rs-mobile{display:block}.rs-desktop{display:none!important}}@media(prefers-reduced-motion:reduce){.rs button{transition:none}}`;
+    function Record({ value }) {
+      if (value === null || value === undefined)
+        return h(
+          "span",
+          { className: "rs-record-value" },
+          value === null ? "Not reported" : "Not recorded",
+        );
+      if (typeof value !== "object")
+        return h("span", { className: "rs-record-value" }, String(value));
+      const entries = Array.isArray(value)
+        ? value.map((v, i) => [String(i + 1), v])
+        : Object.entries(value);
+      if (!entries.length)
+        return h(
+          "span",
+          { className: "rs-small" },
+          Array.isArray(value) ? "No entries" : "No fields recorded",
+        );
+      return h(
+        "div",
+        { className: "rs-record" },
+        ...entries.map(([key, item]) =>
+          h(
+            "div",
+            {
+              className: `rs-record-row${item !== null && typeof item === "object" ? " rs-record-nested" : ""}`,
+              key,
+            },
+            h(
+              "span",
+              { className: "rs-record-key" },
+              label(key.replace(/([a-z])([A-Z])/g, "$1 $2")),
+            ),
+            h(Record, { value: item }),
+          ),
+        ),
+      );
+    }
+    function Advanced({ value }) {
+      return h(
+        "details",
+        null,
+        h("summary", null, "Advanced: raw JSON"),
+        h("pre", { className: "rs-pre" }, JSON.stringify(value, null, 2)),
+      );
+    }
     function Studio() {
       const ctx = pluginContext;
       const [projects, setProjects] = useState([]),
@@ -268,10 +316,11 @@ window.__ModuleLoader__.load({
         },
         [],
       );
-      async function open(path, hash, line) {
+      async function open(path, hash, line, sourceRunId) {
         if (!selected) return;
         const requested = ++previewEpoch.current;
-        setPreview({ path, loading: true, line });
+        setMobile("report");
+        setPreview({ path, loading: true, line, sourceRunId });
         try {
           const v = await api("artifact", { projectId: selected, path, hash });
           if (
@@ -294,7 +343,23 @@ window.__ModuleLoader__.load({
               new Blob([bytes], { type: v.mime }),
             );
           }
-          setPreview({ ...v, line, url: blobUrl.current });
+          const matchingRuns = [
+            ...new Set(
+              evidenceFiles(project)
+                .filter(
+                  (f) => f.path === path && f.sha256 === v.hash && f.runId,
+                )
+                .map((f) => f.runId),
+            ),
+          ];
+          setPreview({
+            ...v,
+            line,
+            sourceRunId:
+              sourceRunId ||
+              (matchingRuns.length === 1 ? matchingRuns[0] : undefined),
+            url: blobUrl.current,
+          });
         } catch (e) {
           if (
             selection.current === selected &&
@@ -444,45 +509,54 @@ window.__ModuleLoader__.load({
       const cleanup = project?.status === "cleanup_unverified";
       const filtered = (items) =>
         asArray(items).filter((x) => !runId || !x.runId || x.runId === runId);
-      const openButton = (path, hash) =>
+      const openButton = (path, hash, runContext) =>
         h(
           "button",
           {
             className: "rs-file",
-            key: `${path}-${hash || ""}`,
-            onClick: () => open(path, hash),
+            key: `${path}-${hash || ""}-${runContext || ""}`,
+            title: `${path}${hash ? ` (${hash})` : ""}${runContext ? ` · run ${runContext}` : ""}`,
+            "aria-label": `Open evidence ${path}${hash ? `, version ${hash}` : ""}${runContext ? `, run ${runContext}` : ""}`,
+            onClick: () => {
+              open(path, hash, undefined, runContext);
+              setMobile("report");
+            },
           },
-          path,
+          h("span", { className: "rs-file-name" }, path.split("/").pop()),
+          h(
+            "span",
+            { className: "rs-file-context" },
+            `${path}${hash ? ` · ${hash.slice(0, 8)}` : ""}${runContext ? ` · run ${runContext}` : ""}`,
+          ),
         );
       const rows = (items, empty) =>
         items.length
           ? items.map((item, i) =>
               h(
-                "div",
+                "details",
                 { className: "rs-box", key: item.id || i },
                 h(
-                  "strong",
+                  "summary",
                   null,
-                  item.title ||
-                    item.name ||
-                    item.dimension ||
-                    item.id ||
-                    `Entry ${i + 1}`,
+                  h(
+                    "strong",
+                    null,
+                    item.title ||
+                      item.name ||
+                      item.dimension ||
+                      item.stage ||
+                      item.id ||
+                      `Entry ${i + 1}`,
+                  ),
+                  " ",
+                  h(
+                    "span",
+                    { className: "rs-small" },
+                    label(item.status || item.verdict || ""),
+                  ),
                 ),
-                h(
-                  "div",
-                  { className: "rs-small" },
-                  label(item.status || item.verdict || item.stage || ""),
-                ),
-                h(
-                  "div",
-                  { className: "rs-rich" },
-                  item.description ||
-                    item.summary ||
-                    item.rationale ||
-                    item.hypothesis ||
-                    JSON.stringify(item, null, 2),
-                ),
+                h(Record, { value: item }),
+                h(Advanced, { value: item }),
               ),
             )
           : h("div", { className: "rs-empty" }, empty);
@@ -591,7 +665,9 @@ window.__ModuleLoader__.load({
           React.Fragment,
           null,
           h("div", { className: "rs-small" }, project.title, " / ", view),
-          h("h1", null, view === "Overview" ? project.question : view),
+          h("h1", null, view),
+          view === "Overview" &&
+            h("p", { className: "rs-question" }, project.question),
           h(
             "div",
             { className: "rs-row" },
@@ -670,19 +746,17 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-                h("h3", null, "Bounded counters"),
                 h(
-                  "pre",
-                  { className: "rs-pre" },
-                  JSON.stringify(
-                    {
+                  "details",
+                  null,
+                  h("summary", null, "Bounded counters and limits"),
+                  h(Record, {
+                    value: {
                       counters: run.counters || {},
                       limits: run.policy || project.policy || {},
                       methodReviewRounds: run.methodReviewRounds ?? null,
                     },
-                    null,
-                    2,
-                  ),
+                  }),
                 ),
                 h("h3", null, "Latest attempt provenance"),
                 h(
@@ -691,10 +765,11 @@ window.__ModuleLoader__.load({
                   "Assigned and observed routes are shown separately. Usage is reported by the native provider and may be incomplete. Check reportedCalls and calls when supplied; cost is not estimated.",
                 ),
                 h(
-                  "pre",
-                  { className: "rs-pre" },
-                  JSON.stringify(
-                    (() => {
+                  "details",
+                  null,
+                  h("summary", null, "Route and usage details"),
+                  h(Record, {
+                    value: (() => {
                       const a = asArray(run.attempts).at(-1);
                       return a
                         ? {
@@ -716,9 +791,7 @@ window.__ModuleLoader__.load({
                             usage: null,
                           };
                     })(),
-                    null,
-                    2,
-                  ),
+                  }),
                 ),
               ),
             cleanup &&
@@ -726,11 +799,7 @@ window.__ModuleLoader__.load({
                 "div",
                 { className: "rs-box rs-warn" },
                 "Cleanup is unverified. A process group may still be running; start and resume are unavailable until ownership is resolved.",
-                h(
-                  "pre",
-                  { className: "rs-pre" },
-                  JSON.stringify(project.pendingExperiment || {}, null, 2),
-                ),
+                h(Record, { value: project.pendingExperiment || {} }),
               ),
             h("h2", null, "Run controls"),
             h(
@@ -806,11 +875,8 @@ window.__ModuleLoader__.load({
                   null,
                   `Profile: ${project.policy?.profile || "configured policy"}; isolation: ${project.policy?.isolation || "not reported"}. The configured project policy and its limits apply. Starting launches research work.`,
                 ),
-                h(
-                  "pre",
-                  { className: "rs-pre" },
-                  JSON.stringify(project.policy || {}, null, 2),
-                ),
+                h(Record, { value: project.policy || {} }),
+                h(Advanced, { value: project.policy || {} }),
                 h(
                   "button",
                   {
@@ -967,15 +1033,12 @@ window.__ModuleLoader__.load({
                   "details",
                   null,
                   h("summary", null, "Full record"),
-                  h(
-                    "pre",
-                    { className: "rs-pre" },
-                    JSON.stringify(idea, null, 2),
-                  ),
+                  h(Record, { value: idea }),
+                  h(Advanced, { value: idea }),
                 ),
               ),
             ),
-            !project.ideas?.length &&
+            !filtered(project.ideas).length &&
               h(
                 "div",
                 { className: "rs-empty" },
@@ -986,97 +1049,110 @@ window.__ModuleLoader__.load({
           const attempts = filtered(project.experiments);
           body = attempts.length
             ? h(
-                "table",
-                { className: "rs-table" },
+                "div",
+                {
+                  className: "rs-table-wrap",
+                  role: "region",
+                  "aria-label": "Experiment records",
+                  tabIndex: 0,
+                },
                 h(
-                  "thead",
-                  null,
+                  "table",
+                  { className: "rs-table" },
                   h(
-                    "tr",
+                    "thead",
                     null,
-                    ...[
-                      "Experiment",
-                      "Stage / type",
-                      "Status",
-                      "Dataset / split / seed",
-                      "Metrics / direction",
-                      "Matched baseline",
-                      "Receipt",
-                    ].map((x) => h("th", { key: x }, x)),
-                  ),
-                ),
-                h(
-                  "tbody",
-                  null,
-                  ...attempts.map((x, i) =>
                     h(
                       "tr",
-                      { key: x.id || i },
-                      h("td", null, x.title || x.name || x.id),
+                      null,
+                      ...[
+                        "Experiment",
+                        "Stage / type",
+                        "Status",
+                        "Dataset / split / seed",
+                        "Metrics / direction",
+                        "Baseline with same identifiers",
+                        "Receipt",
+                      ].map((x) => h("th", { key: x }, x)),
+                    ),
+                  ),
+                  h(
+                    "tbody",
+                    null,
+                    ...attempts.map((x, i) =>
                       h(
-                        "td",
-                        null,
-                        `${label(x.stage || "unknown")} / ${x.stage === "baseline" ? "baseline" : "candidate or audit"}`,
-                      ),
-                      h("td", null, label(x.status || x.verdict)),
-                      h(
-                        "td",
-                        null,
-                        [
-                          x.dataset,
-                          x.split,
-                          x.seed == null ? null : `seed ${x.seed}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" / ") || "Not reported",
-                      ),
-                      h(
-                        "td",
-                        null,
-                        x.metrics
-                          ? JSON.stringify(
-                              x.metrics.map((m) => ({
-                                ...m,
-                                direction:
-                                  project.protocol?.metrics?.find(
-                                    (p) => p.name === m.name,
-                                  )?.direction || "not reported",
-                              })),
-                            )
-                          : "Not reported",
-                      ),
-                      h(
-                        "td",
-                        null,
-                        (() => {
-                          const base = attempts.find(
-                            (b) =>
-                              b.stage === "baseline" &&
-                              b.dataset === x.dataset &&
-                              b.split === x.split &&
-                              b.seed === x.seed &&
-                              b.benchmarkId === x.benchmarkId,
-                          );
-                          return base
-                            ? JSON.stringify({
-                                id: base.id,
-                                status: base.status,
-                                metrics: base.metrics,
-                              })
-                            : "Not recorded";
-                        })(),
-                      ),
-                      h(
-                        "td",
-                        null,
+                        "tr",
+                        { key: x.id || i },
+                        h("td", null, x.title || x.name || x.id),
+                        h("td", null, label(x.stage || "Not reported")),
+                        h("td", null, label(x.status || x.verdict)),
                         h(
-                          "details",
+                          "td",
                           null,
-                          h("summary", null, "Details"),
+                          [
+                            x.dataset,
+                            x.split,
+                            x.seed == null ? null : `seed ${x.seed}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" / ") || "Not reported",
+                        ),
+                        h(
+                          "td",
+                          null,
+                          asArray(x.metrics).length
+                            ? asArray(x.metrics).map((m, j) =>
+                                h(
+                                  "div",
+                                  { key: j },
+                                  `${m.name || "Metric"}: ${m.value ?? "Not reported"}${m.unit ? ` ${m.unit}` : ""} (${project.protocol?.metrics?.find((p) => p.name === m.name)?.direction || "direction not reported"})`,
+                                ),
+                              )
+                            : "Not reported",
+                        ),
+                        h(
+                          "td",
+                          null,
+                          (() => {
+                            const base = attempts.find(
+                              (b) =>
+                                b.stage === "baseline" &&
+                                x.dataset != null &&
+                                x.split != null &&
+                                x.seed != null &&
+                                x.benchmarkId != null &&
+                                b.dataset === x.dataset &&
+                                b.split === x.split &&
+                                b.seed === x.seed &&
+                                b.benchmarkId === x.benchmarkId,
+                            );
+                            return base
+                              ? h(
+                                  "div",
+                                  null,
+                                  h("strong", null, base.id),
+                                  h(
+                                    "div",
+                                    { className: "rs-small" },
+                                    `${label(base.status || "status not reported")}; input hashes not compared here`,
+                                  ),
+                                  h(Record, {
+                                    value:
+                                      base.metrics || "Metrics not reported",
+                                  }),
+                                )
+                              : "Not recorded";
+                          })(),
+                        ),
+                        h(
+                          "td",
+                          null,
                           h(
-                            "pre",
-                            { className: "rs-pre" },
-                            JSON.stringify(x, null, 2),
+                            "details",
+                            null,
+                            h("summary", null, "Details"),
+                            h(Record, { value: x }),
+                            h(Advanced, { value: x }),
                           ),
                         ),
                       ),
@@ -1100,7 +1176,7 @@ window.__ModuleLoader__.load({
             ),
             ...filtered(evidenceFiles(project))
               .filter((f) => f.path?.startsWith("manuscript/"))
-              .map((f) => openButton(f.path, f.sha256)),
+              .map((f) => openButton(f.path, f.sha256, f.runId)),
           );
         if (view === "Audits")
           body = rows(
@@ -1164,6 +1240,21 @@ window.__ModuleLoader__.load({
                   "Close source",
                 ),
               ),
+              !preview.loading &&
+                !preview.error &&
+                h(
+                  "div",
+                  {
+                    className: "rs-source-identity",
+                    "aria-label": "Source identity",
+                  },
+                  `Version ${preview.hash || "not recorded"}`,
+                  preview.revision != null
+                    ? ` · Revision ${preview.revision}`
+                    : "",
+                  preview.line ? ` · ${preview.line}` : "",
+                  preview.sourceRunId ? ` · Run ${preview.sourceRunId}` : "",
+                ),
               preview.loading
                 ? "Loading source…"
                 : preview.error
@@ -1202,66 +1293,33 @@ window.__ModuleLoader__.load({
             h("span", null, "◈ "),
             "Research Studio",
           ),
-          h(
-            "select",
-            {
-              "aria-label": "Project",
-              value: selected,
-              onChange: (e) => choose(e.target.value),
-            },
-            !selected && h("option", { value: "" }, "Select a project"),
-            ...projects.map((p) =>
-              h("option", { key: p.id, value: p.id }, p.title),
-            ),
-          ),
-          h(
-            "button",
-            {
-              onClick: () => {
-                selection.current = "";
-                selectionEpoch.current++;
-                previewEpoch.current++;
-                setSelected("");
-                setProject(null);
-                setNewForm(true);
-                session.current = null;
-                createKey.current = id();
-              },
-            },
-            "New project",
-          ),
-          project &&
-            h(
-              "select",
-              {
-                "aria-label": "Run",
-                value: runId,
-                onChange: (e) => setRunId(e.target.value),
-              },
-              h("option", { value: "" }, "No run selected"),
-              ...asArray(project.runs).map((r) =>
-                h(
-                  "option",
-                  { key: r.id, value: r.id },
-                  `${r.id.slice(0, 8)} · ${label(r.status)}`,
-                ),
-              ),
-            ),
           h("span", { className: "rs-spacer" }),
           h(
-            "button",
-            {
-              className: "rs-mobile",
-              onClick: () => {
-                setChatOpen(true);
-                setMobile(mobile === "chat" ? "report" : "chat");
-              },
-            },
-            mobile === "chat" ? "Report" : "Assistant",
+            "div",
+            { className: "rs-mobile-nav", "aria-label": "Workspace panels" },
+            ...[
+              ["report", "Report"],
+              ["evidence", "Evidence"],
+              ["chat", "Assistant"],
+            ].map(([panel, name]) =>
+              h(
+                "button",
+                {
+                  key: panel,
+                  "aria-pressed": mobile === panel,
+                  onClick: () => {
+                    if (panel === "chat") setChatOpen(true);
+                    setMobile(panel);
+                  },
+                },
+                name,
+              ),
+            ),
           ),
           h(
             "button",
             {
+              className: "rs-desktop",
               onClick: () => setChatOpen(!chatOpen),
               "aria-expanded": chatOpen,
             },
@@ -1287,12 +1345,64 @@ window.__ModuleLoader__.load({
           h(
             "nav",
             { className: "rs-rail", "aria-label": "Research sections" },
+            h(
+              "div",
+              { className: "rs-rail-project" },
+              h("strong", null, "Project and run"),
+              h(
+                "select",
+                {
+                  "aria-label": "Project",
+                  value: selected,
+                  onChange: (e) => choose(e.target.value),
+                },
+                !selected && h("option", { value: "" }, "Select a project"),
+                ...projects.map((p) =>
+                  h("option", { key: p.id, value: p.id }, p.title),
+                ),
+              ),
+              h(
+                "button",
+                {
+                  onClick: () => {
+                    selection.current = "";
+                    selectionEpoch.current++;
+                    previewEpoch.current++;
+                    setSelected("");
+                    setProject(null);
+                    setNewForm(true);
+                    setMobile("report");
+                    session.current = null;
+                    createKey.current = id();
+                  },
+                },
+                "New project",
+              ),
+              project &&
+                h(
+                  "select",
+                  {
+                    "aria-label": "Run",
+                    value: runId,
+                    onChange: (e) => setRunId(e.target.value),
+                  },
+                  h("option", { value: "" }, "No run selected"),
+                  ...asArray(project.runs).map((r) =>
+                    h(
+                      "option",
+                      { key: r.id, value: r.id },
+                      `${r.id.slice(0, 8)} · ${label(r.status)}`,
+                    ),
+                  ),
+                ),
+            ),
             h("div", { className: "rs-rail-title" }, "Workspace"),
             ...tabs.map((t) =>
               h(
                 "button",
                 {
                   key: t,
+                  className: "rs-nav",
                   "aria-current": view === t,
                   onClick: () => {
                     setView(t);
@@ -1317,12 +1427,12 @@ window.__ModuleLoader__.load({
                 ).map(([group, files]) =>
                   h(
                     "details",
-                    { key: group, open: true },
+                    { key: group },
                     h("summary", null, label(group)),
-                    ...files.map((f) => openButton(f.path, f.sha256)),
+                    ...files.map((f) => openButton(f.path, f.sha256, f.runId)),
                   ),
                 ),
-                !project.files?.length &&
+                !filtered(evidenceFiles(project)).length &&
                   h("div", { className: "rs-small" }, "No files yet"),
               ),
           ),
@@ -1339,17 +1449,22 @@ window.__ModuleLoader__.load({
               { className: "rs-chat-head" },
               h("strong", null, "Research assistant"),
               h(
-                "label",
-                { className: "rs-small" },
-                "Dock width ",
-                h("input", {
-                  type: "range",
-                  min: 320,
-                  max: 500,
-                  value: chatWidth,
-                  "aria-label": "Assistant dock width",
-                  onChange: (e) => setChatWidth(Number(e.target.value)),
-                }),
+                "details",
+                null,
+                h("summary", null, "Assistant settings"),
+                h(
+                  "label",
+                  { className: "rs-small" },
+                  "Preferred dock width ",
+                  h("input", {
+                    type: "range",
+                    min: 320,
+                    max: 500,
+                    value: chatWidth,
+                    "aria-label": "Assistant dock width",
+                    onChange: (e) => setChatWidth(Number(e.target.value)),
+                  }),
+                ),
               ),
               h(
                 "div",

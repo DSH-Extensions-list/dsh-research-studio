@@ -53,3 +53,18 @@ Model decisions, novelty, reference objects and review scores were scripted. The
 The supported plugin-manager path was also exercised separately with the original disposable profile: Research Studio and Conductor were each removed/reinstalled while idle, project identities were preserved, both native presets returned healthy, public operations passed reconciliation, and a native protocol/source-rejection stage ran after Conductor reload. The server served the updated inline-raster client. The actual-factory DOM suite passed independently; rendered-browser acceptance remains gated on owner sign-in.
 
 A raw CLI install in the separate test profile initially auto-installed duplicate native SDK peers and failed before any child request. Matching the plugin manager's host-owned SDK peer setting (`autoInstallPeers:false`) resolved that test-environment mismatch without a production patch.
+
+
+## Research workbench refinement — 0.1.1, 3 November 2026
+
+This section supersedes earlier pending rendered-browser statements for the isolated qualification profile. The production native client was refined around the public PolarisGo demonstration's project/evidence rail, continuous report and persistent assistant layout. It consumes the running DSH host's theme variables rather than introducing a separate palette. The host base and workbench base both resolve to rgb(21,21,23) in the tested dark theme; citation links resolve to the host link color rgb(122,170,255).
+
+The complete package check passes: 70 tests, zero failures or skips. Actual-factory coverage includes readable structured records, experiment metrics, distinct historical versions/runs, citation source identity and chat context, responsive evidence/report navigation, and New project opening its visible form. New review regressions were observed failing before their fixes and then passed.
+
+The isolated DSH plugin manager reloaded 0.1.1 while idle and preserved all eight saved project IDs. Installed client bytes match source, and the web boot graph serves the updated client. The separate user desktop and Conductor worker were not modified.
+
+Browser verification inspected 1440px desktop, the normal 1020px laptop viewport, and a 390px mobile viewport. No page or inspected pane overflow was observed at those widths. Evidence selection opens the independent source preview beside the desktop conversation; mobile Report/Evidence/Assistant routes remain available. New project immediately reveals its form on mobile. The assistant's range control responds to keyboard arrows and resizes the desktop dock. Reduced-motion emulation makes button transition duration 0s; the emulation and viewport overrides were reset afterward. Actual source version/revision/line remain visible in previews.
+
+These checks establish local presentation and interaction behavior, not private PolarisGo product equivalence, a pixel-identical copy, general accessibility compliance, or real-provider scientific quality. The visible saved transcript is explicitly labeled scripted qualification data. Populated experiment metric presentation is covered by DOM tests; the inspected local projects do not contain a completed scientific result.
+
+Screenshots and installation evidence: /mnt/kingston/Improving Deepseek/outputs/ui-redesign-research/.

@@ -43,10 +43,39 @@ test("native factory renders project evidence and persistent chat without execut
       { path: "sources/paper draft.txt", stage: "protocol" },
       { path: "experiments/e/receipt.json", kind: "experiment", runId: "r" },
     ],
-    fileVersions: [{ path: "sources/paper draft.txt", stage: "protocol" }],
+    fileVersions: [
+      { path: "sources/paper draft.txt", stage: "protocol" },
+      {
+        path: "sources/paper draft.txt",
+        stage: "protocol",
+        sha256: "version-123",
+        runId: "r",
+      },
+    ],
     sources: [],
     ideas: [],
-    experiments: [],
+    events: [
+      {
+        id: "event-1",
+        stage: "protocol",
+        status: "complete",
+        detail: { decision: "Keep the split", checks: ["source reviewed"] },
+      },
+    ],
+    experiments: [
+      {
+        id: "trial-1",
+        runId: "r",
+        stage: "full",
+        status: "complete",
+        dataset: "set-a",
+        split: "dev",
+        seed: 0,
+        benchmarkId: "bench",
+        metrics: [{ name: "accuracy", value: 0.8 }],
+      },
+    ],
+    protocol: { metrics: [{ name: "accuracy", direction: "maximize" }] },
     audits: [],
     exports: [],
   };
@@ -136,6 +165,78 @@ test("native factory renders project evidence and persistent chat without execut
     "registered experiment evidence remains reachable",
   );
   assert.match(document.body.textContent, /Evidence/);
+  const evidenceRoute = [
+    ...document.querySelectorAll(".rs-mobile-nav button"),
+  ].find((b) => b.textContent === "Evidence");
+  await act(async () => evidenceRoute.click());
+  assert.equal(document.querySelector(".rs").dataset.mobile, "evidence");
+  const evidence = document.querySelector(
+    '[aria-label="Open evidence experiments/e/receipt.json, run r"]',
+  );
+  assert.ok(evidence);
+  assert.equal(
+    evidence.querySelector(".rs-file-name").textContent,
+    "receipt.json",
+  );
+  assert.equal(evidence.title, "experiments/e/receipt.json · run r");
+  const historical = document.querySelector(
+    '[aria-label="Open evidence sources/paper draft.txt, version version-123, run r"]',
+  );
+  assert.ok(historical, "historical versions remain individually reachable");
+  await act(async () => {
+    historical.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  assert.ok(
+    requests.some(
+      (r) => r.operation === "artifact" && r.hash === "version-123",
+    ),
+  );
+  await act(async () => {
+    evidence.click();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  assert.equal(document.querySelector(".rs").dataset.mobile, "report");
+  assert.match(
+    document.querySelector('[aria-label="Source identity"]').textContent,
+    /Run r/,
+  );
+  assert.ok(
+    requests.some(
+      (r) =>
+        r.operation === "artifact" && r.path === "experiments/e/receipt.json",
+    ),
+  );
+  const navigate = async (name) =>
+    act(async () =>
+      [...document.querySelectorAll(".rs-nav")]
+        .find((b) => b.textContent === name)
+        .click(),
+    );
+  await navigate("Trajectory");
+  const record = [...document.querySelectorAll(".rs-main details")].find((d) =>
+    d.querySelector(":scope > summary")?.textContent.includes("protocol"),
+  );
+  assert.ok(record);
+  await act(async () => record.querySelector(":scope > summary").click());
+  assert.equal(record.open, true);
+  assert.match(record.textContent, /Keep the split/);
+  assert.match(record.textContent, /source reviewed/);
+  assert.ok(
+    [...record.querySelectorAll("summary")].some(
+      (x) => x.textContent === "Advanced: raw JSON",
+    ),
+  );
+  await navigate("Experiments");
+  assert.match(
+    document.querySelector('[aria-label="Experiment records"]').textContent,
+    /accuracy: 0.8 \(maximize\)/,
+  );
+  assert.match(
+    document.querySelector('[aria-label="Experiment records"]').textContent,
+    /Not recorded/,
+  );
+  await navigate("Overview");
   assert.match(document.body.textContent, /My question/);
   assert.doesNotMatch(document.body.textContent, /Research context/);
   const citation = [...document.querySelectorAll("button")].find(
@@ -147,6 +248,10 @@ test("native factory renders project evidence and persistent chat without execut
     await new Promise((r) => setTimeout(r, 10));
   });
   assert.match(document.body.textContent, /Source text/);
+  assert.match(
+    document.querySelector('[aria-label="Source identity"]').textContent,
+    /historical-hash.*Revision 7/,
+  );
   assert.match(document.body.textContent, /Evidence/);
   const slowCitation = [...document.querySelectorAll("button")].find(
     (b) => b.textContent === "slow",
@@ -270,6 +375,13 @@ test("native factory renders project evidence and persistent chat without execut
   );
   assert.deepEqual(imported.command.sources, [{ path: "paper.pdf" }]);
   assert.equal(imported.command.expectedRevision, 1);
+  await act(async () => evidenceRoute.click());
+  const newProject = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "New project",
+  );
+  await act(async () => newProject.click());
+  assert.equal(document.querySelector(".rs").dataset.mobile, "report");
+  assert.ok(document.querySelector(".rs-main form"));
 });
 
 test("Research preset selection opens once after native reveal and disposal cancels pending selection", async () => {
