@@ -8,6 +8,9 @@ export const name = "research-studio";
 export const inject = ["tools", "agents"];
 export const Config = z.object({
   projectsDir: z.string().default("research/"),
+  executionBackend: z.union(["native", "conductor"]).default("native").description("Default for new runs: native = Normal; conductor = Conductor. Each run retains its selected execution transport."),
+  workerReasoningEffort: z.string().default(""),
+  reviewerReasoningEffort: z.string().default(""),
   workerProvider: z.string().default(""),
   workerModel: z.string().default(""),
   reviewerProvider: z.string().default(""),
@@ -20,15 +23,16 @@ export function apply(ctx, config = {}) {
   for (const role of ["worker", "reviewer"])
     if (!!config[`${role}Provider`] !== !!config[`${role}Model`])
       throw new Error(
-        `Choose both ${role} provider and model, or leave both blank to use Conductor settings`,
+        `Choose both ${role} provider and model, or leave both blank to use the native parent route (or Conductor role settings when selected)`,
       );
   const adapter = createDshAdapter(ctx, {
+    executionBackend: config.executionBackend ?? "native",
     ...(config.workerModel
       ? {
           workerModel: {
             provider: config.workerProvider,
             model: config.workerModel,
-            reasoningEffort: "max",
+            ...(config.workerReasoningEffort ? { reasoningEffort: config.workerReasoningEffort } : {}),
           },
         }
       : {}),
@@ -37,7 +41,7 @@ export function apply(ctx, config = {}) {
           reviewerModel: {
             provider: config.reviewerProvider,
             model: config.reviewerModel,
-            reasoningEffort: "medium",
+            ...(config.reviewerReasoningEffort ? { reasoningEffort: config.reviewerReasoningEffort } : {}),
           },
         }
       : {}),
@@ -82,6 +86,7 @@ export function apply(ctx, config = {}) {
     try {
       rawService = await createResearchService({
         root,
+        executionBackend: config.executionBackend ?? "native",
         dispatch: (request) => adapter.dispatchStage(request),
         onChange: (project) => {
           void adapter
@@ -97,8 +102,7 @@ export function apply(ctx, config = {}) {
         await rawService.dispose();
         throw new Error("Research service disposed during startup");
       }
-      if (ctx.get("conductorResearch"))
-        await adapter.restoreProjects(await rawService.list());
+      await adapter.restoreProjects(await rawService.list());
       finishRecovery();
     } catch (error) {
       failRecovery(error);
@@ -130,6 +134,8 @@ export function apply(ctx, config = {}) {
       defaultCwd,
       capabilities: () => ({
         nativeChat: !!scope.get("sessionController"),
+        executionBackend: config.executionBackend ?? "native",
+        stageExecution: adapter.executionAvailable(),
         conductorBridge: scope.get("conductorResearch")?.version === 1,
         runner: process.platform === "linux" ? "posix" : "unavailable",
       }),

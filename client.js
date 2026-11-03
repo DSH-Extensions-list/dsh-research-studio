@@ -361,6 +361,7 @@ window.__ModuleLoader__.load({
     // END GENERATED RESEARCH COMPONENTS
     function Studio() {
       const ctx = pluginContext;
+      const [executionBackend, setExecutionBackend] = useState("native");
       const [projects, setProjects] = useState([]),
         [project, setProject] = useState(null),
         [selected, setSelected] = useState(""),
@@ -405,6 +406,7 @@ window.__ModuleLoader__.load({
       async function list() {
         const v = await api("list");
         setProjects(asArray(v.projects));
+        setExecutionBackend(v.capabilities?.executionBackend || "native");
         setCwd((c) => c || session.current?.cwd || v.defaultCwd || "");
         const matched = asArray(v.projects).find(
           (p) => p.sessionId === session.current?.id,
@@ -1121,6 +1123,7 @@ window.__ModuleLoader__.load({
                 h(Record, { value: project.pendingExperiment || {} }),
               ),
             h("h2", null, "Run controls"),
+            run && h("p", {className:"rs-small"}, `Execution: ${(run.executionBackend ?? "conductor") === "conductor" ? "Conductor" : "Normal"}`),
             h(
               "div",
               { className: "rs-row" },
@@ -1194,6 +1197,11 @@ window.__ModuleLoader__.load({
                   null,
                   `Profile: ${project.policy?.profile || "configured policy"}; isolation: ${project.policy?.isolation || "not reported"}. The configured project policy and its limits apply. Starting launches research work.`,
                 ),
+                h("label", {className:"rs-label"}, "Execution ",
+                  h("select", {value:executionBackend, "aria-label":"Research execution", disabled:busy,
+                    onChange:e=>setExecutionBackend(e.target.value)},
+                    h("option", {value:"native"}, "Normal"),
+                    h("option", {value:"conductor"}, "Conductor"))),
                 autonomyControls(),
                 h(Record, {
                   value: {
@@ -1210,6 +1218,7 @@ window.__ModuleLoader__.load({
                     disabled: busy,
                     onClick: () =>
                       command("start", {
+                        executionBackend,
                         executionMode,
                         maxCellCorrections: Number(maxCellCorrections),
                       }),

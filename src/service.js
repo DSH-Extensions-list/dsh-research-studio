@@ -232,7 +232,7 @@ export async function prepareReproductionWorkspace(root, receipt) {
   return { cwd, inputs };
 }
 
-export async function createResearchService({ root, dispatch, onChange } = {}) {
+export async function createResearchService({ root, dispatch, onChange, executionBackend = "native" } = {}) {
   text(root, "root");
   const store = await createStore(root);
   const drivers = new Map(),
@@ -611,7 +611,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
         fail("PAUSE_CHECKPOINT", "Stage admission withheld after pause/cancel");
       // Invoke under the same project transaction as pause, but never hold it
       // while the admitted worker runs or cleans up.
-      result = Promise.resolve(dispatch(request));
+      result = Promise.resolve(dispatch({ ...request, executionBackend: activeRun(current).executionBackend ?? "conductor" }));
       result.catch(() => {});
     });
     const packet = await result;
@@ -1845,7 +1845,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             if (!dispatch)
               fail(
                 "DISPATCH_UNAVAILABLE",
-                "Conductor research dispatcher is unavailable",
+                "Research stage dispatcher is unavailable",
               );
             if (!p.sessionId)
               fail("SESSION_REQUIRED", "Bind a native Research session first");
@@ -1869,12 +1869,16 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
                   : {}),
               });
             }
+            const selectedBackend = c.executionBackend ?? executionBackend;
+            if (!["native", "conductor"].includes(selectedBackend))
+              fail("INVALID_INPUT", "executionBackend must be native or conductor");
             p.activeRunId = randomUUID();
             p.stage = "protocol";
             p.status = "running";
             p.integrity = "unverified";
             p.runs.push({
               id: p.activeRunId,
+              executionBackend: selectedBackend,
               sessionId: p.sessionId,
               status: "running",
               stage: "protocol",
@@ -1924,7 +1928,7 @@ export async function createResearchService({ root, dispatch, onChange } = {}) {
             if (!dispatch)
               fail(
                 "DISPATCH_UNAVAILABLE",
-                "Conductor research dispatcher is unavailable",
+                "Research stage dispatcher is unavailable",
               );
             if (
               !["paused", "execution_error", "blocked"].includes(p.status) ||

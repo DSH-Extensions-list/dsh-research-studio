@@ -170,7 +170,7 @@ test("mounted Research host declares native agent access for stage dispatch", as
         };
       },
     });
-    await ctx.plugin(Research, { projectsDir: path.join(dir, "research") });
+    await ctx.plugin(Research, { projectsDir: path.join(dir, "research"), executionBackend: "conductor" });
     const studio = ctx.get("researchStudio");
     const result = await studio.adapter.dispatchStage({
       sessionId: owner.id,
@@ -305,4 +305,37 @@ test("every Research stage packet schema is accepted by the native DSH structure
       () => assertObjectJsonSchema(stagePacketSchema(stage)),
       stage,
     );
+});
+
+test('real native spawn produces a structured critic packet without Conductor', async () => {
+  const {default:Subagents,STRUCTURED_OUTPUT_TOOL}=await import('@deepseek-ai/dsh-subagent');
+  const Spawn=await import('@deepseek-ai/dsh-subagent-spawn-in-process');
+  const ctx=new Context();
+  let streams=0;
+  class Structured extends LlmAdapter {
+    async resolveModel(provider,model) {return {provider,id:model,name:model,context:{contextWindow:100000},defaultMaxTokens:4096};}
+    async modelInfo(){return {context:{contextWindow:100000},defaultMaxTokens:4096};}
+    async *stream(options) {
+      streams++;
+      assert.ok(options.tools.some(t=>t.name===STRUCTURED_OUTPUT_TOOL));
+      const id=ToolCallId(`structured-${streams}`),args=JSON.stringify({ok:true});
+      yield {type:'block-start',index:0,blockType:'tool-call'};
+      yield {type:'tool-call-delta',index:0,id,name:STRUCTURED_OUTPUT_TOOL,argumentsDelta:args};
+      yield {type:'block-end',index:0,block:{type:'tool-call',id,name:STRUCTURED_OUTPUT_TOOL,arguments:args}};
+      yield {type:'finish',reason:{kind:'tool-calls'}};
+    }
+  }
+  try {
+    await mountAgentLoopTestDependencies(ctx,{tools:{mode:'native'},workingDirectory:true});
+    const harness=await mountAgentLoopTestHarness(ctx);
+    ctx.llm.registerAdapter(['native-stage-test'],new Structured());
+    await ctx.plugin(Subagents);
+    await ctx.plugin(Spawn);
+    await ctx.plugin(Research,{projectsDir:path.join(os.tmpdir(),`native-structured-${Date.now()}`)});
+    const owner=await harness.create(SessionId('structured-owner'),{provider:'native-stage-test',model:'scripted'});
+    const result=await ctx.researchStudio.adapter.dispatchStage({sessionId:owner.id,stage:'review',phase:'critique',prompt:'Inspect and return ok.',packetSchema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok'],additionalProperties:false},snapshot:{},signal:AbortSignal.timeout(5000)});
+    assert.deepEqual(result.ok,true);
+    assert.equal(result.model.observed.provider,'native-stage-test');
+    assert.ok(streams>0);
+  } finally {await ctx.fiber.dispose();}
 });

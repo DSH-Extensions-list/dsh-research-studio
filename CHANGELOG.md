@@ -1,3 +1,9 @@
+## 0.3.1
+
+- Default Research execution to Normal native fresh-context workers; Conductor is an explicit optional transport selected before each run.
+- Preserve selected transport per run, role overrides/reasoning, observed route and actual usage, restricted critics, durable ownership and abort cleanup.
+- Share Conductor owner reservations/provider admission when available and support native-only durable restoration and BharatCode serialization.
+
 # Changelog
 
 ## 0.3.0

@@ -438,6 +438,10 @@ test("native factory renders project evidence and persistent chat without execut
       .find((b) => b.textContent === "Start run")
       .click(),
   );
+  const executionSelect = document.querySelector('[aria-label="Research execution"]');
+  assert.equal(executionSelect.value, "native");
+  assert.deepEqual([...executionSelect.options].map(o=>o.textContent), ["Normal", "Conductor"]);
+  await act(async()=>Simulate.change(executionSelect,{target:{value:"conductor"}}));
   assert.equal(
     document.querySelector('[aria-label="Run behavior"]').value,
     "autonomous",
@@ -451,6 +455,7 @@ test("native factory renders project evidence and persistent chat without execut
   const startRequest = requests.find(
     (x) => x.operation === "command" && x.command.action === "start",
   );
+  assert.equal(startRequest.command.executionBackend, "conductor");
   assert.equal(startRequest.command.executionMode, "autonomous");
   assert.equal(startRequest.command.maxCellCorrections, 2);
   await act(async () => evidenceRoute.click());

@@ -18,7 +18,7 @@ export function apply(ctx) {
       "interrupt_agent",
       "conductor_dispatch",
     ].includes(exec.name)
-      ? "Research Studio owns bounded stage execution through the shared Conductor bridge. Use research_command for an authorized research run; do not bypass its stage controller."
+      ? "Research Studio owns bounded stage execution through the selected Normal or Conductor transport. Use research_command for an authorized research run; do not bypass its stage controller."
       : undefined,
   );
 }

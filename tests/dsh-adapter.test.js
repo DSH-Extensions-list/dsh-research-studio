@@ -112,7 +112,7 @@ test("native stream folding keeps user text, assistant output, tool reads and re
 });
 
 test("stage execution refuses missing Conductor bridge rather than making direct requests", async () => {
-  const adapter = createDshAdapter({});
+  const adapter = createDshAdapter({}, { executionBackend: "conductor" });
   await assert.rejects(
     adapter.dispatchStage({ sessionId: "s1", stage: "limitations" }),
     /Conductor.*bridge/,
@@ -146,7 +146,7 @@ test("stage dispatch preserves model provenance returned by shared bridge", asyn
         };
       },
     },
-  });
+  }, { executionBackend: "conductor" });
   const result = await adapter.dispatchStage({
     sessionId: "s1",
     stage: "subset",
@@ -205,7 +205,7 @@ test("starting a saved project resumes its native Research owner after host rest
         model: { assigned: { provider: "test", model: "test" } },
       }),
     },
-  });
+  }, { executionBackend: "conductor" });
   await adapter.dispatchStage({
     sessionId: "saved",
     stage: "protocol",
