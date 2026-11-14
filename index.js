@@ -47,6 +47,7 @@ export function apply(ctx, config = {}) {
       : {}),
   });
   let rawService,
+    recoveryFailure,
     disposed = false,
     shutdown;
   let finishRecovery, failRecovery;
@@ -58,14 +59,14 @@ export function apply(ctx, config = {}) {
   const service = {};
   for (const operation of ["list", "create", "load", "command", "readArtifact"])
     service[operation] = async (...args) => {
-      if (disposed) throw new Error("Research service is disposed");
+      if (disposed) throw recoveryFailure ?? new Error("Research service is disposed");
       // A Conductor reload can install a newer recovery epoch while callers wait.
       for (;;) {
         const epoch = ready;
         await epoch;
         if (epoch === ready) break;
       }
-      if (disposed) throw new Error("Research service is disposed");
+      if (disposed) throw recoveryFailure ?? new Error("Research service is disposed");
       return rawService[operation](...args);
     };
   const dispose = () =>
@@ -105,6 +106,9 @@ export function apply(ctx, config = {}) {
       await adapter.restoreProjects(await rawService.list());
       finishRecovery();
     } catch (error) {
+      // Cleanup is fail-closed, but its disposed state must not hide the
+      // original startup cause (for example a still-owned store lock).
+      recoveryFailure = error;
       failRecovery(error);
       await dispose();
       throw error;
@@ -119,7 +123,7 @@ export function apply(ctx, config = {}) {
     const epoch = ready
       .catch(() => {})
       .then(async () => {
-        if (disposed) throw new Error("Research service is disposed");
+        if (disposed) throw recoveryFailure ?? new Error("Research service is disposed");
         await adapter.restoreProjects(await rawService.list());
       });
     ready = epoch;

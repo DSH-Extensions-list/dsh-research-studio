@@ -354,15 +354,15 @@ test(`actual SDK external ordinary child blocks Research reservation until end, 
   if (!initializeAfterStart) {
     // Isolate the live event tracker from the separate late-observer recovery
     // query. The external activation still publishes genuine SDK lifecycle edges.
-    t.mock.method(ctx.subagents,'waitForChildren',async()=>false);
+    t.mock.method(ctx.subagents,'waitForTreeWork',async()=>false);
     runner=createNativeExecution(ctx);
   }
   ctx.subagents.registerProvider({name:'ordinary-external-fixture',inheritsParentContext:false,capabilities:{agentOptions:false,outputSchema:false,depthLimit:false},
    start:async()=>({id:SessionId('ordinary-external-child'),result:new Promise(resolve=>finish=resolve),dispose:async()=>{finish({stopReason:'cancelled',output:[]});}})});
-  activation=await ctx.subagents.startActivation({provider:'ordinary-external-fixture',request:{parent:owner,prompt:[{type:'text',text:'Remain pending until this test completes.'}]},signal:new AbortController().signal,delivery:'caller'});
+  activation=await ctx.subagents.startActivation({provider:'ordinary-external-fixture',label:'ordinary external',parent:owner,prompt:[{type:'text',text:'Remain pending until this test completes.'}],signal:new AbortController().signal,delivery:'caller'});
   if (initializeAfterStart) {
-    const query=ctx.subagents.waitForChildren.bind(ctx.subagents);
-    recoveryQuery=t.mock.method(ctx.subagents,'waitForChildren',query);
+    const query=ctx.subagents.waitForTreeWork.bind(ctx.subagents);
+    recoveryQuery=t.mock.method(ctx.subagents,'waitForTreeWork',query);
     runner=createNativeExecution(ctx);
   }
   assert.equal(ctx.agents.get(activation.childId),undefined,'external work is absent from the local agents list');
@@ -373,4 +373,23 @@ test(`actual SDK external ordinary child blocks Research reservation until end, 
   await runner.reserveRun({agent:owner,projectId:'p',runId:'r'});
   await runner.releaseRun(owner.id,'r','p');
  } finally {await activation?.dispose();await runner?.dispose();await ctx.fiber.dispose();}
+});
+
+test('real mounted host preserves STORE_LOCKED recovery failure instead of masking it as disposed', async () => {
+  const { createResearchService } = await import('../src/service.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'research-locked-startup-'));
+  const root = path.join(dir, 'research');
+  const owner = await createResearchService({ root });
+  const ctx = new Context();
+  try {
+    await mountAgentLoopTestDependencies(ctx, { tools: { mode: 'native' }, workingDirectory: true });
+    await ctx.plugin(Research, { projectsDir: root });
+    await assert.rejects(ctx.researchStudio.service.list(), error => error.code === 'STORE_LOCKED' && /active owner/.test(error.message));
+    await assert.rejects(ctx.researchStudio.service.list(), error => error.code === 'STORE_LOCKED');
+    assert.deepEqual(await owner.list(), [], 'failed contender leaves the original store owner operational');
+  } finally {
+    await ctx.fiber.dispose();
+    await owner.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

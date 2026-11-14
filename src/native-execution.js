@@ -129,8 +129,8 @@ export function createNativeExecution(ctx) {
             const state = { parent: request.agent, model, onModel, readOnly: request.readOnly ?? request.phase === 'critique' };
             return launch.run(state, async () => {
                 const activation = await subagents.startActivation({ provider: 'spawn', label: `Research ${request.stage} · ${model.provider}/${model.model}`,
-                    request: { parent: request.agent, prompt: [{ type: 'text', text: request.prompt }], ...(request.cwd ? { cwd: request.cwd } : {}), outputSchema: request.packetSchema,
-                        ...(ctx.get?.('agentPresets') ? { agentPreset: 'research' } : {}), agentOptions: model, maxDepth: 1 }, signal, delivery: 'caller' });
+                    parent: request.agent, prompt: [{ type: 'text', text: request.prompt }], ...(request.cwd ? { cwd: request.cwd } : {}), outputSchema: request.packetSchema,
+                        ...(ctx.get?.('agentPresets') ? { agentPreset: 'research' } : {}), agentOptions: model, maxDepth: 1, signal, delivery: 'caller' });
                 return { id: activation.childId, result: activation.result.then(value => ({ ...value, usage: state.usage ?? (state.agent ? summarizeResearchUsage(state.agent.session.snapshotEvents()) : undefined) })),
                     dispose: async () => { await activation.dispose(); if (state.agent) {
                         state.usage = summarizeResearchUsage(state.agent.session.snapshotEvents());
@@ -139,15 +139,15 @@ export function createNativeExecution(ctx) {
             });
         }
     });
-    // rc.2 exposes no live external-run enumeration. Its supported join query
+    // RC3 joins progressing subagent tree work. Its supported join query
     // includes external and materializing work even when this observer was
     // installed later. A pending join is a conservative busy refusal, never a
     // request to cancel or wait for that ordinary work before taking ownership.
     async function assertNoExistingChildren(agent) {
-        if (!subagents?.waitForChildren) return;
+        if (!subagents?.waitForTreeWork) return;
         let observation = childObservations.get(agent);
         if (!observation) {
-            observation = subagents.waitForChildren(agent);
+            observation = subagents.waitForTreeWork(agent);
             childObservations.set(agent, observation);
             observation.finally(() => {
                 if (childObservations.get(agent) === observation) childObservations.delete(agent);

@@ -1,6 +1,20 @@
+## RC3 compatibility — 2026-11-14
+
+Validation uses the published `@deepseek-ai/dsh-*` 0.2.2-rc.3 packages. The activation API now accepts parent, prompt, and agent options directly instead of a nested request.
+
 # Verification record
 
 Development qualification, 2026-11-03 (Asia/Kolkata). This record distinguishes actual local execution from scripted model transport and pending assembled acceptance.
+
+## 0.3.3 / DSH 0.2.2-alpha.3 qualification
+
+The 0.3.3 build targets only the exact published `@deepseek-ai/dsh-*` 0.2.2-alpha.3 packages and Cordis 4.0.6-alpha.2. Its dependency tree is local to this checkout; the former shared rc.2 node_modules symlink was replaced, without changing any installed profile or runtime.
+
+The migration audit used upstream tag `dsh-v0.2.2-alpha.3`: API Session Controller client contracts/service/manager, host history projections, native subagent activation/spawn/child-agent/lifecycle, system prompt and tool registration. The outward client list still has `byId` and local `retainedBy`; full preset/cwd values moved outside summary rows into `projectionsBySession`. A selected cold session now requests passive `refreshProjections`, without retaining a new session/history generation. Host binding rejects `migration-required` hints and requires an exact `sequenced` result.
+
+Red-green regressions initially failed because a summary-only preset selected the workbench and migration hints authorized binding. Both now pass. Existing native qualifications run on actual published alpha.3 packages, including native tool reads with hash-linked transcript citation, structured fresh-context spawn without Conductor, lifecycle carrier identity, external ordinary-child exclusion before/after observer installation, durable leases, cancellation/cleanup, and native/optional-Conductor transport selection. Model adapters in these tests are scripted; this establishes SDK integration, not live-provider or scientific quality.
+
+Full validation and package hash are recorded in `docs/alpha3-qualification.md`. No installed profile, production service, credentials, or live-provider run was changed by this migration. The following sections are historical qualification records for earlier versions; their installed-state observations are not current runtime claims.
 
 ## Verified so far
 

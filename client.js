@@ -38,20 +38,35 @@ window.__ModuleLoader__.load({
     }
     function currentResearch(ctx) {
       const snapshot = ctx.sessions?.list?.getSnapshot?.();
-      const entries =
-        snapshot?.byId instanceof Map
-          ? [...snapshot.byId.entries()]
-          : Object.entries(snapshot?.byId || {});
-      for (const [key, s] of entries)
-        if (
-          s?.retainedBy?.mainView > 0 &&
-          s?.projectionValues?.agentPreset === "research"
-        )
-          return {
-            id: s.id || key,
-            cwd: s.projectionValues.cwd || s.cwd || "",
-          };
+      for (const [key, row] of Object.entries(snapshot?.byId || {})) {
+        const projection = snapshot?.projectionsBySession?.[key];
+        if (row.retainedBy?.mainView > 0 &&
+            projection?.state !== "migration-required" &&
+            projection?.values?.agentPreset === "research")
+          return { id: row.id || key, cwd: projection.values.cwd || row.cwd || "" };
+      }
       return null;
+    }
+    // Catalog rows expose summary projections only. Read the selected Session's
+    // full projection baseline passively, without retaining or opening history.
+    function observeResearch(ctx, listener) {
+      let requested = null;
+      const check = () => {
+        const snapshot = ctx.sessions?.list?.getSnapshot?.();
+        const selected = Object.entries(snapshot?.byId || {}).find(([, row]) => row.retainedBy?.mainView > 0);
+        const key = selected?.[0] || null;
+        const projection = snapshot?.projectionsBySession?.[key];
+        if (key !== requested) {
+          requested = key;
+          if (key && projection?.values?.agentPreset === undefined &&
+              (!projection || projection.state === "idle"))
+            Promise.resolve(ctx.sessions?.refreshProjections?.(key)).catch(() => {});
+        }
+        listener();
+      };
+      const unsubscribe = ctx.sessions?.list?.subscribe?.(check) || (() => {});
+      check();
+      return unsubscribe;
     }
     function RichText({ text, open }) {
       const parts = [];
@@ -488,7 +503,7 @@ window.__ModuleLoader__.load({
         let previous = session.current?.id || null;
         let generation = 0;
         return (
-          ctx.sessions?.list?.subscribe?.(() => {
+          observeResearch(ctx, () => {
             const next = currentResearch(ctx);
             if (next?.id !== previous) generation++;
             if (!next || next.id === previous) {
@@ -1974,7 +1989,7 @@ window.__ModuleLoader__.load({
           };
           check();
           const unsubscribe =
-            ctx.sessions?.list?.subscribe?.(check) || (() => {});
+            observeResearch(ctx, check);
           return () => {
             live = false;
             generation++;

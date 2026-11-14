@@ -332,7 +332,7 @@ test("binding the current Research session supplies native projection cancellati
       projections: async (_request, supplied) => {
         supplied.throwIfAborted();
         signal = supplied;
-        return { values: { agentPreset: "research" } };
+        return { kind: "sequenced", asOfSeq: 0, values: { agentPreset: "research" } };
       },
     },
   });
@@ -638,4 +638,14 @@ test('stage and transport prompts require raw registered paths in packet evidenc
    assert.match(prompt,/separate prose fields/);
   }
  } finally {await adapter.dispose();}
+});
+
+test('alpha.3 migration projection hints cannot authorize binding a Research session', async () => {
+  let result = { kind: 'migration-required', values: { agentPreset: 'research' } };
+  const adapter = createDshAdapter({ sessionController: { projections: async () => result } });
+  try {
+    await assert.rejects(adapter.validateSession('saved'), /migration/i);
+    result = { kind: 'sequenced', asOfSeq: 4, values: { agentPreset: 'research' } };
+    assert.equal(await adapter.validateSession('saved'), 'saved');
+  } finally { await adapter.dispose(); }
 });

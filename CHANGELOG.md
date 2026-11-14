@@ -1,3 +1,21 @@
+## 0.3.4
+
+- Target DeepSeek Harness 0.2.2-rc.3 and matching Cordis 4.1.0 / Schemastery 3.19.0 dependencies.
+- Pass subagent activation fields directly through the RC3 API so background and research workers start correctly.
+- Update real runtime fixtures to exercise the RC3 activation contract.
+
+## 0.3.3
+
+- Preserve the original startup recovery error after fail-closed cleanup, including `STORE_LOCKED`, so API callers see the actionable root cause instead of a generic disposed-service error.
+- Add a real mounted-host regression proving repeated error propagation and continued operation of the original store owner. Live-owner lock exclusion remains unchanged.
+
+## 0.3.2
+
+- Qualify against the exact published DSH 0.2.2-alpha.3 SDK and its Cordis 4.0.6-alpha.2 peer; restrict advertised support to the verified prerelease.
+- Read Research preset/cwd from full client projections, passively refresh a selected cold session, and preserve navigation/disposal fences while asynchronous projection values arrive.
+- Require sequenced host projections for binding; migration cache hints cannot authorize a Research session.
+- Preserve Normal native execution by default, optional Conductor bridge v1 with shared stage permits, citation links, and ask-only chats without automatic experiments.
+
 ## 0.3.1
 
 - Clarify that structured packet evidence arrays contain raw registered artifact paths, keeping rich citations in prose and preserving strict evidence validation.

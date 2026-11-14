@@ -195,7 +195,9 @@ export function createDshAdapter(ctx, options = {}) {
       { sessionId },
       lifetime.signal,
     );
-    if (result?.values?.agentPreset !== "research")
+    if (result?.kind === "migration-required")
+      throw new Error("Native session migration is required before binding its Research projection hints");
+    if (result?.kind !== "sequenced" || result.values?.agentPreset !== "research")
       throw new Error(
         "Select the native Research mode before binding this conversation",
       );

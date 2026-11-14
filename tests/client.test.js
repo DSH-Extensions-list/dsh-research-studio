@@ -494,7 +494,7 @@ test("Research preset selection opens once after native reveal and disposal canc
     layout: { selectPanel: (p) => panels.push(p) },
     sessions: {
       list: {
-        getSnapshot: () => snapshot,
+        getSnapshot: () => ({ ...snapshot, projectionsBySession: Object.fromEntries(Object.entries(snapshot.byId).map(([id, row]) => [id, { state: "ready", values: row.projectionValues }])) }),
         subscribe(fn) {
           change = fn;
           return () => {
@@ -621,6 +621,7 @@ test("explicit project selection reopens workbench after same-session and change
     sessions: {
       list: {
         getSnapshot: () => ({
+          projectionsBySession: { [current]: { state: "ready", values: { agentPreset: "research" } } },
           byId: {
             [current]: {
               id: current,
@@ -666,4 +667,41 @@ test("explicit project selection reopens workbench after same-session and change
     assert.equal(panels.at(-1), "research-studio");
     assert.equal(current, projects.find((p) => p.id === target).sessionId);
   }
+});
+
+test('alpha.3 Research selection refreshes full projections and ignores stale summary preset hints', async () => {
+  const dom = new JSDOM('', { url: 'http://localhost/' });
+  globalThis.window = dom.window;
+  let factory, change, cleanup, refreshes = 0;
+  const panels = [];
+  const row = { id: 's', retainedBy: { mainView: 1 }, projectionValues: { agentPreset: 'research' } };
+  let snapshot = { byId: { s: row }, projectionsBySession: {} };
+  dom.window.__ModuleLoader__ = { load: value => factory = value.factory };
+  vm.runInThisContext(fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'));
+  const ctx = {
+    slots: { inject: (_name, fn) => fn(), register() {} },
+    layout: { selectPanel: panel => panels.push(panel) },
+    sessions: {
+      list: { getSnapshot: () => snapshot, subscribe: fn => { change = fn; return () => {}; } },
+      refreshProjections: async sessionId => { assert.equal(sessionId, 's'); refreshes++; },
+    },
+    effect: fn => cleanup = fn(),
+  };
+  try {
+    factory(name => name === 'react' ? React : null).apply(ctx);
+    await Promise.resolve();
+    assert.deepEqual(panels, [], 'summary-only preset must not select Research');
+    assert.equal(refreshes, 1, 'selected cold session needs a passive projection refresh');
+    snapshot = { ...snapshot, projectionsBySession: { s: { state: 'ready', values: { agentPreset: 'research', cwd: '/tmp/study' } } } };
+    change();
+    await Promise.resolve();
+    assert.deepEqual(panels, ['research-studio']);
+    snapshot = { ...snapshot, projectionsBySession: { s: { state: 'migration-required', values: { agentPreset: 'research' } } } };
+    change();
+    snapshot = { ...snapshot, projectionsBySession: { s: { state: 'ready', values: { agentPreset: 'research' } } } };
+    change();
+    cleanup();
+    await Promise.resolve();
+    assert.deepEqual(panels, ['research-studio'], 'dispose fences a pending full-projection selection');
+  } finally { cleanup?.(); dom.window.close(); }
 });

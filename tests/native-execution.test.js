@@ -18,7 +18,7 @@ function fixture() {
                 calls.push(input);
                 const child = { id: 'child', session: { id: 'child', header: { origin: 'subagent' }, append: (...a) => events.push(a), snapshotEvents: () => [{ type: 'assistant/message', data: { usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 } } }] }, ctx: { tools: { restrict: r => restrictions.push(r) } } };
                 hooks['agent/created']({ agent: child });
-                await hooks['llm/stream']({ ...input.request.agentOptions, sessionId: 'child' }, async () => { });
+                await hooks['llm/stream']({ ...input.agentOptions, sessionId: 'child' }, async () => { });
                 return { childId: 'child', result: Promise.resolve({ stopReason: 'completed', structured: { ok: true } }), dispose: async () => { hooks['agent/disposed']({ agent: child }); } };
             }
         }
@@ -31,8 +31,8 @@ test('native structured workers run without Conductor, inherit native route, enf
     const result = await runner.runStage(f.request);
     assert.deepEqual(result.packet, { ok: true });
     assert.equal(f.calls[0].provider, 'spawn');
-    assert.equal(f.calls[0].request.maxDepth, 1);
-    assert.equal(f.calls[0].request.agentOptions.reasoningEffort, 'max');
+    assert.equal(f.calls[0].maxDepth, 1);
+    assert.equal(f.calls[0].agentOptions.reasoningEffort, 'max');
     assert.equal(result.model.observed.model, 'deepseek-v4.1-flash');
     assert.equal(result.usage.totalTokens, 5);
     assert.ok(!f.restrictions[0].allow.includes('bash'));

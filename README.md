@@ -1,5 +1,7 @@
 # Research Studio
 
+Maintained in [DSH-Extensions-list/dsh-research-studio](https://github.com/DSH-Extensions-list/dsh-research-studio). Version `0.3.4` includes the tested DeepSeek Harness `0.2.2-rc.3` activation and tree-work compatibility fixes.
+
 Research Studio adds a research project workbench and a native Research session to DeepSeek Harness. The research service keeps project state, evidence and execution receipts; the workbench and assistant use the same project and native session.
 
 ## Workbench controls
@@ -18,7 +20,9 @@ Import accepts a relative path to an existing text or PDF file under the project
 
 ## Installation and runtime
 
-This Linux build targets Node22.19+ and DSH0.2.1-rc.2 (`>=0.2.1-rc.2 <0.2.2`). Install `dsh-research-studio` through DSH's extension/plugin manager using the supplied local tarball. The plugin manager keeps native SDK peers owned by the host, preserving the Session class identity used by durable lease records. Normal execution uses the native fresh-context `spawn` backend and works without Conductor. The optional companion Conductor build is required only when choosing Conductor execution, or for sharing its admission permit when it is installed. Install or replace extensions only when affected sessions and children are idle. Preserve the previous profile and package for rollback.
+This Linux build targets Node22.19+ and DSH0.2.2-rc.3 (exact SDK peers and `engines.dsh: 0.2.2-rc.3`). Install `dsh-research-studio` through DSH's extension/plugin manager using the supplied local tarball. The plugin manager keeps native SDK peers owned by the host, preserving the Session class identity used by durable lease records. Native preset detection reads full `projectionsBySession` values and passively refreshes a selected cold session; catalog summary values cannot select the Research workbench. Session binding requires a sequenced projection baseline and refuses migration-only cache hints.
+
+Normal execution uses the native fresh-context `spawn` backend and works without Conductor. The optional companion Conductor build is required only when choosing Conductor execution, or for sharing its admission permit when it is installed. Install or replace extensions only when affected sessions and children are idle. Preserve the previous profile and package for rollback.
 
 The bundle adds a Research preset and sidebar entry. Under **Run controls → Start run → Execution**, choose **Normal** (the default native transport) or **Conductor** before starting. The choice is saved on the run and remains fixed through pauses, resumes, and host recovery. Merely installing Conductor never selects it. The native Research extension setting `executionBackend: native | conductor` sets the initial choice for new runs. Older runs without a recorded choice retain Conductor, the transport used before Normal execution was added.
 
