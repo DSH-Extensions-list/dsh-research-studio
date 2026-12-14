@@ -1,19 +1,20 @@
+import { testSession } from './session-fixture.js'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeExecution } from '../src/native-execution.js';
-import { Session } from '@deepseek-ai/dsh-session';
+import { Session } from '@deepseek-ai/dsh-session-store';
 function fixture() {
     const events = [], hooks = {}, calls = [], restrictions = [], records = [];
-    const session = Session.create('owner');
+    const session = testSession('owner');
     session.requestHeader = () => ({ config: { provider: 'bharatcode', model: 'deepseek-v4.1-flash', reasoningEffort: 'low' } });
-    const owner = { id: 'owner', session, options: {} };
+    const owner = { id: 'owner', session, options: {}, model: { current: () => session.requestHeader().config } };
     const ctx = {
         on: (name, fn) => { hooks[name] = fn; },
         tools: { guard(fn) { this.check = fn; }, get: () => ({}) },
         agents: { get: () => owner }, sessions: { get: () => session, flush: async () => true },
         llm: { resolveModelInfo: async () => ({}) },
         subagents: {
-            getProvider: () => ({ prepareContinuable() { }, inheritsParentContext: false, capabilities: { agentOptions: true, outputSchema: true, depthLimit: true } }),
+            getProvider: () => ({ continuable: true, inheritsParentContext: false, capabilities: { agentOptions: true, outputSchema: true, depthLimit: true } }),
             async startActivation(input) {
                 calls.push(input);
                 const child = { id: 'child', session: { id: 'child', header: { origin: 'subagent' }, append: (...a) => events.push(a), snapshotEvents: () => [{ type: 'assistant/message', data: { usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 } } }] }, ctx: { tools: { restrict: r => restrictions.push(r) } } };
@@ -136,7 +137,7 @@ test('native runtime serializes BharatCode across owners and queued cancellation
     const first = runner.runStage({ ...f.request, signal: firstAbort.signal });
     first.catch(() => { });
     await started;
-    const second = runner.runStage({ ...f.request, projectId: undefined, runId: undefined, agent: { id: 'second', session: Session.create('second'), options: { provider: 'bharatcode', model: 'deepseek-v4.1-flash' } }, signal: secondAbort.signal });
+    const second = runner.runStage({ ...f.request, projectId: undefined, runId: undefined, agent: { id: 'second', session: testSession('second'), model: f.owner.model, options: { provider: 'bharatcode', model: 'deepseek-v4.1-flash' } }, signal: secondAbort.signal });
     second.catch(() => { });
     await new Promise(r => setImmediate(r));
     assert.equal(launches, 1);

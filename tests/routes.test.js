@@ -8,7 +8,7 @@ const req = (body) =>
     url: "/research-studio/api",
     headers: { "content-type": "application/json", host: "127.0.0.1" },
   });
-async function invoke(handler, body) {
+async function invoke(handler, body, peer) {
   let status, result;
   await handler(req(body), {
     writeHead: (s) => {
@@ -17,7 +17,7 @@ async function invoke(handler, body) {
     end: (b) => {
       result = JSON.parse(b);
     },
-  });
+  }, peer);
   return { status, result };
 }
 test("Research endpoint rejects unauthenticated and non-owner callers before reading files", async () => {
@@ -99,4 +99,17 @@ test("unknown operation cannot reach native session commands", async () => {
   });
   const r = await invoke(h, { operation: "raw_shell" });
   assert.equal(r.status, 400);
+});
+
+test('Research Studio consumes the admitted owner and refuses guests before listing', async () => {
+  let reads = 0;
+  const handler = createApiHandler({
+    connection: { admit: () => { throw Error('unexpected second admission'); } },
+    service: { list: async () => { reads++; return []; } },
+  });
+  for (const [kind, status] of [['guest', 403], ['owner', 200]]) {
+    const result = await invoke(handler, { operation: 'list' }, { principal: { kind } });
+    assert.equal(result.status, status);
+  }
+  assert.equal(reads, 1);
 });

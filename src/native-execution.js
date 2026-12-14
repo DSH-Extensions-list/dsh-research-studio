@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope';
 import { parentAgentOptionsForDelegation } from '@deepseek-ai/dsh-subagent';
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store';
 import { createResearchBridge, summarizeResearchUsage } from './execution-core.js';
 const service = (ctx, name) => ctx.get ? ctx.get(name) : ctx[name];
 const LEASE = 'plugin:conductor/research-lease'; // Shared durable ownership protocol.
@@ -17,7 +17,7 @@ export function validateResearchModel(model) {
 }
 export function nativeExecutionAvailable(ctx) {
     const backend = service(ctx, 'subagents')?.getProvider('spawn');
-    return !!(backend && !backend.inheritsParentContext && backend.prepareContinuable && backend.capabilities?.agentOptions && backend.capabilities?.outputSchema && backend.capabilities?.depthLimit);
+    return !!(backend && !backend.inheritsParentContext && backend.continuable && backend.capabilities?.agentOptions && backend.capabilities?.outputSchema && backend.capabilities?.depthLimit);
 }
 export function createNativeExecution(ctx) {
     const sessions = service(ctx, "sessions"), subagents = service(ctx, "subagents"), llm = service(ctx, "llm");

@@ -68,8 +68,8 @@ export function createApiHandler({
     }
     return pending;
   }
-  return async (req, res) => {
-    const admission = connection?.admit(req);
+  return async (req, res, peer) => {
+    const admission = peer === undefined ? connection?.admit?.(req) : { peer };
     if (!admission || "rejection" in admission)
       return reply(res, admission?.rejection ?? 503, {
         ok: false,
@@ -78,7 +78,7 @@ export function createApiHandler({
           message: "Authenticated DSH owner connection required",
         },
       });
-    if (admission.peer.principal?.kind !== "owner")
+    if (admission.peer?.principal?.kind !== "owner")
       return reply(res, 403, {
         ok: false,
         error: {

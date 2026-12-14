@@ -70,12 +70,12 @@ export async function buildExportArchive(
 }
 
 export function createDownloadHandler({ connection, service }) {
-  return async (req, res) => {
-    const admission = connection?.admit(req);
+  return async (req, res, peer) => {
+    const admission = peer === undefined ? connection?.admit?.(req) : { peer };
     if (
       !admission ||
       "rejection" in admission ||
-      admission.peer.principal?.kind !== "owner"
+      admission.peer?.principal?.kind !== "owner"
     ) {
       res.writeHead(admission?.rejection ?? 403, {
         "content-type": "text/plain",
